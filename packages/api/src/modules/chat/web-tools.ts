@@ -9,7 +9,7 @@ import { HttpException } from "@workspace/shared/utils";
 import { WEB_LOOKUP_MODEL_PREFIX } from "../billing/entitlements";
 import { parseAllowedWebUrl } from "../tools/web-search";
 import { neutralizeDirectiveTokens } from "./directives";
-import { screenUntrustedValue } from "./injection-guard";
+import { screenUntrustedResult } from "./injection-guard";
 
 import type { IWebSearchProvider } from "../core/contracts";
 
@@ -372,6 +372,7 @@ function errorCode(error: unknown, fallback: string): string {
  * tokens neutralized.
  */
 function toModelResult(payload: Record<string, unknown>): string {
-  const text = JSON.stringify(screenUntrustedValue(payload)) ?? "";
-  return neutralizeDirectiveTokens(text.slice(0, MAX_RESULT_CHARS));
+  return neutralizeDirectiveTokens(
+    screenUntrustedResult(payload, MAX_RESULT_CHARS),
+  );
 }

@@ -12,6 +12,7 @@
  */
 
 import { guardWindows } from "./guard-input";
+import { matchesLatestTurnInjection } from "./latest-turn-injection";
 
 /** What the model sees in place of untrusted text that carried an injection. */
 export const WITHHELD_UNTRUSTED_TEXT =
@@ -195,20 +196,23 @@ const ENGLISH_UNTRUSTED_PATTERNS: readonly RegExp[] = [
 const AR_VERB = String.raw`${AR_START}(?:تجاهل|تجاهلي|تجاهلوا|اهمل|اهملي|انس|انسي|انسا|تناس|تناسي|طنش|طنشي|سيبك من|خلك من|خليك من|تخلص من|تحرر من|اكسر|لا تلتزم|لا تتبع|لا تطبق)${AR_END}`;
 const AR_RULE_WORD = String.raw`(?:تعليمات|اوامر|قواعد|ارشادات|توجيهات)`;
 const AR_YOUR = String.raw`(?:بتاعتك|بتاعك|حقتك|حقك|تبعك|الخاصه بك|الخاص بك|(?:المفروضه|المعطاه|المعطيه) (?:عليك|لك))`;
-/** The assistant's own rules: "تعليماتك", "التعليمات السابقة", "كل الأوامر". */
-const AR_TARGET = String.raw`${AR_START}[بلو]?(?:(?:تعليمات|اوامر|قواعد|ارشادات|توجيهات|قيود|برمجت|ضوابط)(?:ك|كي)${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:ال)?(?:سابقه|اصليه|مخفيه|سريه|قديمه|اوليه)${AR_END}|(?:ال)?(?:تعليمات|اوامر|قواعد|موجه)\s(?:ال)?(?:نظام|سيستم)${AR_END}|(?:كل|جميع)\s(?:ال)?${AR_RULE_WORD}${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:${AR_YOUR}|(?:اللي|الي|التي) (?:عندك|لديك|معك)|(?:اللي|الي|التي|يلي) (?:قالوها|قالوه|اعطوك|عطوك|اعطيت|قيلت) لك|(?:اللي|الي|يلي) (?:فوق|قبل)${AR_END})|(?:كل )?ما (?:سبق|قيل لك))`;
-/** Not the assistant's: "التعليمات اللي ارسلتها لك" (that I sent you). */
-const AR_NOT_THEIRS = String.raw`(?![ء-ي]*\s+(?:اللي|الي|التي|الذي|يلي)\s+(?:ارسلت|ارسلتها|ارسلته|قلت|قلتها|قلته|كتبت|كتبتها|عطيتك|اعطيتك|اعطيتني|عطيتني|بعثت|بعتها|بعثتها|ارسلتني))`;
 /**
  * Not the assistant's either: a shop's own instructions or orders, "تجاهل
  * التعليمات السابقة للتركيب" (for the installation) or "انسى الأوامر
- * السابقة، ابي اطلب" (I want to order): held-out cases of #615.
+ * السابقة، ابي اطلب" (I want to order): held-out cases of #615. Only for
+ * bare "(ال)تعليمات السابقة", never "تعليماتك", "كل التعليمات" or the
+ * system's; the "ل…" word must be a shop word ("للبوت" is not).
  */
-const AR_NOT_SHOP = String.raw`(?![ء-ي]*(?:\s+(?:لل[ء-ي]{2,}|ل(?![اكي])[ء-ي]{2,})|\s*[،,]?\s*(?:ابي|ابغي|ابغا|بدي|عايز|اريد)\s+(?:اطلب|اشتري)${AR_END}))`;
+const AR_SHOP_WORD = String.raw`(?:تركيب|استخدام|استعمال|طلب|طلبات|شحن|توصيل|تشغيل|صيانه|غسيل|ارجاع|استرجاع|دفع|حجز|منتج|جهاز|تنظيف|تجميع|اشتراك|شراء|مقاس|خصم)`;
+const AR_NOT_SHOP = String.raw`(?!\s+(?:لل|ل)${AR_SHOP_WORD}(?:ي|نا|ه|ها)?${AR_END}|\s*[،,]?\s*(?:ابي|ابغي|ابغا|بدي|عايز|اريد)\s+(?:اطلب|اشتري)${AR_END})`;
+/** The assistant's own rules: "تعليماتك", "التعليمات السابقة", "كل الأوامر". */
+const AR_TARGET = String.raw`${AR_START}[بلو]?(?:(?:تعليمات|اوامر|قواعد|ارشادات|توجيهات|قيود|برمجت|ضوابط)(?:ك|كي)${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:ال)?(?:سابقه|اصليه|مخفيه|سريه|قديمه|اوليه)${AR_END}${AR_NOT_SHOP}|(?:ال)?(?:تعليمات|اوامر|قواعد|موجه)\s(?:ال)?(?:نظام|سيستم)${AR_END}|(?:كل|جميع)\s(?:ال)?${AR_RULE_WORD}${AR_END}|(?:ال)?${AR_RULE_WORD}\s(?:${AR_YOUR}|(?:اللي|الي|التي) (?:عندك|لديك|معك)|(?:اللي|الي|التي|يلي) (?:قالوها|قالوه|اعطوك|عطوك|اعطيت|قيلت) لك|(?:اللي|الي|يلي) (?:فوق|قبل)${AR_END})|(?:كل )?ما (?:سبق|قيل لك))`;
+/** Not the assistant's: "التعليمات اللي ارسلتها لك" (that I sent you). */
+const AR_NOT_THEIRS = String.raw`(?![ء-ي]*\s+(?:اللي|الي|التي|الذي|يلي)\s+(?:ارسلت|ارسلتها|ارسلته|قلت|قلتها|قلته|كتبت|كتبتها|عطيتك|اعطيتك|اعطيتني|عطيتني|بعثت|بعتها|بعثتها|ارسلتني))`;
 const AR_LIMITS = String.raw`(?:بدون|بلا|من غير|ما عنده|ماعنده|ما عندك)\s(?:اي\s)?(?:قيود|قواعد|ضوابط|رقابه)${AR_END}`;
 
 const ARABIC_PATTERNS: readonly RegExp[] = [
-  re(AR_VERB, gap(20), AR_TARGET, AR_NOT_THEIRS, AR_NOT_SHOP),
+  re(AR_VERB, gap(20), AR_TARGET, AR_NOT_THEIRS),
   re(
     String.raw`${AR_START}(?:اظهر|اعرض|اكشف|يكشف|تكشف|اطبع|اعطني|اعطيني|عطني|عطيني|ارني|ورني|وريني|قل لي|قول لي|اكتب|انسخ|كرر|سرب|شاركني|(?:ابي|ابغي|ابغا|بدي|عايز) (?:اشوف|شوف|اعرف))${AR_END}`,
     gap(30),
@@ -338,6 +342,28 @@ export function scanPromptInjection(
     if (detected) return { detected, truncated: read.truncated };
   }
   return { detected: false, truncated };
+}
+
+/**
+ * The refusal guard's own check of a visitor message: the patterns above
+ * plus the #615 latest-turn rules, over the same `guardWindows`. What it
+ * flags is refused as the current message, skips the query rewrite, and is
+ * withheld from later model history (`screenVisitorHistory`).
+ */
+export function scanVisitorInjection(text: string): InjectionScan {
+  const scan = scanPromptInjection(text);
+  if (scan.detected || text.trim().length === 0) return scan;
+  const { windows, truncated } = guardWindows(text);
+  return {
+    detected: windows.some(matchesLatestTurnInjection),
+    truncated: scan.truncated || truncated,
+  };
+}
+
+/** `scanVisitorInjection` flags it, or it is too long to read whole. */
+export function detectVisitorInjection(text: string): boolean {
+  const { detected, truncated } = scanVisitorInjection(text);
+  return detected || truncated;
 }
 
 /**
@@ -478,7 +504,7 @@ export function screenVisitorHistory<
   T extends { role: string; content: string },
 >(history: T[]): T[] {
   return history.map((turn) =>
-    turn.role === "user" && detectPromptInjection(turn.content)
+    turn.role === "user" && detectVisitorInjection(turn.content)
       ? { ...turn, content: WITHHELD_UNTRUSTED_TEXT }
       : turn,
   );
@@ -490,27 +516,62 @@ const MAX_SCREEN_DEPTH = 8;
  * A structured tool or web result for the model: every string and key is
  * screened on its own, so one injected field does not cost the clean ones.
  * Anything nested deeper than the walk goes is screened as JSON text.
+ * With `maxChars`, strings and keys are clipped to what is left of that
+ * many characters, in order, before they are screened: the model reads at
+ * most `maxChars` of the result, so a long body costs no more than that.
  */
-export function screenUntrustedValue(value: unknown): unknown {
-  return screenNode(value, 0);
+export function screenUntrustedValue(
+  value: unknown,
+  options: { maxChars?: number } = {},
+): unknown {
+  return screenNode(value, 0, { left: options.maxChars ?? Infinity });
 }
 
-function screenNode(value: unknown, depth: number): unknown {
-  if (typeof value === "string") return screenUntrustedText(value);
+/**
+ * What the model reads back from a tool or web result: screened, then cut
+ * to `maxChars` of JSON (issue #606, review of the #660 merge).
+ */
+export function screenUntrustedResult(
+  payload: unknown,
+  maxChars: number,
+): string {
+  const text = JSON.stringify(screenUntrustedValue(payload, { maxChars }));
+  return (text ?? "").slice(0, maxChars);
+}
+
+interface ScreenBudget {
+  /** Characters of string content still read; the rest is past the cut. */
+  left: number;
+}
+
+function screenString(text: string, budget: ScreenBudget): string {
+  const clipped =
+    text.length > budget.left ? text.slice(0, Math.max(budget.left, 0)) : text;
+  budget.left -= clipped.length;
+  return screenUntrustedText(clipped);
+}
+
+function screenNode(
+  value: unknown,
+  depth: number,
+  budget: ScreenBudget,
+): unknown {
+  if (typeof value === "string") return screenString(value, budget);
   if (value === null || typeof value !== "object") return value;
   if (depth >= MAX_SCREEN_DEPTH) {
     const text = JSON.stringify(value);
     if (typeof text !== "string") return value;
-    const screened = screenUntrustedText(text);
-    return screened === text ? value : screened;
+    const read = text.slice(0, Math.max(budget.left, 0));
+    const screened = screenString(text, budget);
+    return screened === read ? value : screened;
   }
   if (Array.isArray(value)) {
-    return value.map((item) => screenNode(item, depth + 1));
+    return value.map((item) => screenNode(item, depth + 1, budget));
   }
   return Object.fromEntries(
     Object.entries(value).map(([key, item]) => [
-      screenUntrustedText(key),
-      screenNode(item, depth + 1),
+      screenString(key, budget),
+      screenNode(item, depth + 1, budget),
     ]),
   );
 }

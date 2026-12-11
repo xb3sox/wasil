@@ -110,7 +110,7 @@ import {
   wantsFollowUpSuggestions,
 } from "./follow-ups";
 import {
-  detectPromptInjection,
+  detectVisitorInjection,
   screenRetrievedChunks,
   screenUntrustedText,
   screenVisitorHistory,
@@ -1908,7 +1908,7 @@ async function runGroundedChatTurn(
       : m,
   );
   // A flagged message is refused below; it is not worth a rewrite call.
-  const isFlaggedQuery = detectPromptInjection(latestUserMessage.content);
+  const isFlaggedQuery = detectVisitorInjection(latestUserMessage.content);
   const rewriteBudget = isPublicSurface
     ? PUBLIC_PROMPT_TOKEN_BUDGET
     : undefined;

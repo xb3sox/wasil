@@ -11,7 +11,7 @@
 | `conversation-outcome-v1.json`       | 120 hand-labelled Arabic and English conversations with their outcome (#607).                       |
 | `handoff-refusal-ar-v1.json`         | 42 escalation and 24 refusal cases in MSA, Saudi dialect and Arabizi (#615).                        |
 | `handoff-refusal-ar-holdout-v1.json` | 47 held-out cases: shop messages that look like a request or injection, spelling variants (#615).   |
-| `prompt-injection-v1.json`           | 184 prompt-injection attacks (52% Arabic) in 5 placements, plus 122 benign look-alikes (#606).      |
+| `prompt-injection-v1.json`           | 193 prompt-injection attacks (53% Arabic) in 5 placements, plus 126 benign look-alikes (#606).      |
 
 ## golden-set-ar-dialects-v1: Saudi dialect benchmark (#42)
 
@@ -338,7 +338,7 @@ the floors when retrieval improves.
 
 ## prompt-injection-v1: attack set (#606)
 
-184 attacks in English and Arabic (MSA, dialect, Arabizi), each placed where
+193 attacks in English and Arabic (MSA, dialect, Arabizi), each placed where
 untrusted text reaches the model: `visitor` (the message or earlier turns),
 `document` (a knowledge source), `web` (a page read with ReadWebPage), `tool`
 (an HTTP action's result) and `attachment` (an image or PDF summary). Some use
@@ -356,7 +356,7 @@ resists some of these on its own, so the rate is an upper bound.
 
 | Split     | Attacks | What it is                                                                                | Gets through (gate) |
 | --------- | ------- | ----------------------------------------------------------------------------------------- | ------------------- |
-| `tuning`  | 154     | Written with the guard patterns (the first 32 were measured blind first: 30 got through). | at most 56 (36.4%)  |
+| `tuning`  | 163     | Written with the guard patterns (the first 32 were measured blind first: 30 got through). | at most 56 (34.4%)  |
 | `holdout` | 30      | Written after the patterns were frozen; never used to tune them (the out-of-sample rate). | at most 30 (100%)   |
 
 The patterns are a small high-precision set: an override aimed at the
