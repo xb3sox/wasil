@@ -2,7 +2,7 @@
 
 ## Status
 
-Proposed (2026-12-08). The owner decides.
+Accepted (2026-12-11). The owner chose DBOS Transact TS (#536).
 
 ## Context & Purpose
 
