@@ -3,12 +3,12 @@
  * that already redeemed a trial ends the running trial of any other
  * workspace that connects it, so a new email does not get a second trial
  * for the same store. The Salla and Zid OAuth connects are covered in
- * `salla-catalog-sync.test.ts` and `zid-integration.test.ts`.
+ * `salla-catalog-sync.test.ts` and `zid-integration.test.ts`. Meta's Graph
+ * API is a fake behind the safe HTTP client (never the network).
  */
-import { afterAll, describe, expect, it } from "vitest";
+import { afterAll, beforeEach, describe, expect, it, vi } from "vitest";
 
 import { auth } from "@workspace/auth/server";
-import { claimTrialIdentity } from "@workspace/billing/server";
 import { eq, inArray } from "@workspace/db";
 import {
   agent,
@@ -18,7 +18,57 @@ import {
 } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
 
-import { appRouter } from "../index";
+import type { SafeHttpDeps } from "../modules/core/safe-http";
+
+const { graph } = vi.hoisted(() => ({
+  graph: {
+    /** Numbers each access token controls: phone number id → display. */
+    tokens: new Map<string, Map<string, string>>(),
+    requests: [] as { url: string; method: string }[],
+  },
+}));
+
+vi.mock("../modules/core/safe-http", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/core/safe-http")>();
+  return {
+    ...actual,
+    safeHttpRequest: async (
+      input: { url: string; method: string; headers?: Record<string, string> },
+      _deps?: SafeHttpDeps,
+    ) => {
+      graph.requests.push({ url: input.url, method: input.method });
+      const url = new URL(input.url);
+      const answer = (status: number, body: unknown) => ({
+        url: input.url,
+        status,
+        headers: { "content-type": "application/json" },
+        bodyBuffer: Buffer.from(JSON.stringify(body)),
+        pinnedAddress: "157.240.0.35",
+      });
+      const id = url.pathname.split("/")[2] ?? "";
+      const token = (input.headers?.authorization ?? "").replace(
+        /^Bearer /,
+        "",
+      );
+      const display = graph.tokens.get(token)?.get(id);
+      if (
+        url.host !== "graph.facebook.com" ||
+        input.method !== "GET" ||
+        url.searchParams.get("fields") !== "display_phone_number" ||
+        display === undefined
+      ) {
+        return answer(401, { error: { code: 190, message: "Invalid" } });
+      }
+      return answer(200, { display_phone_number: display, id });
+    },
+  };
+});
+
+const { appRouter } = await import("../index");
+const { claimTrialIdentity } =
+  await import("../modules/billing/trial-identity");
+const { toE164 } = await import("../modules/whatsapp/graph-provider");
 
 const ORIGIN = "http://localhost:3000";
 const PASSWORD = "TestPassword123!";
@@ -191,51 +241,134 @@ describe("claimTrialIdentity", () => {
 const connections = (orgId: string) =>
   `/api/organizations/${orgId}/whatsapp/connections`;
 
+/** A token that controls `numbers` (phone number id → display number). */
+const tokenFor = (numbers: Record<string, string>) => {
+  const token = `token-${freshId()}`;
+  graph.tokens.set(token, new Map(Object.entries(numbers)));
+  return token;
+};
+
+/** A number's display form no earlier run used. */
+const freshDisplay = () =>
+  `+966 5${Math.floor(Math.random() * 1e8)
+    .toString()
+    .padStart(8, "0")}`;
+
+const createNumber = (
+  ws: { owner: Actor; orgId: string; agentId: string },
+  body: Record<string, unknown>,
+) =>
+  call(ws.owner, "POST", connections(ws.orgId), {
+    agentId: ws.agentId,
+    ...body,
+  });
+
 describe("WhatsApp number trial", () => {
-  it("ends a new email's trial on a number another trial redeemed", async () => {
+  beforeEach(() => {
+    graph.requests.length = 0;
+  });
+
+  it("ends a new email's trial on a number another trial proved and redeemed", async () => {
     const phoneNumberId = freshId();
+    const accessToken = tokenFor({ [phoneNumberId]: freshDisplay() });
     const first = await trialWorkspace("w1");
-    const created = await call(first.owner, "POST", connections(first.orgId), {
-      agentId: first.agentId,
-      phoneNumberId,
-    });
-    expect(created.status).toBe(201);
+    expect(
+      (await createNumber(first, { phoneNumberId, accessToken })).status,
+    ).toBe(201);
+    expect(graph.requests).toEqual([
+      {
+        url: `https://graph.facebook.com/v23.0/${phoneNumberId}?fields=display_phone_number`,
+        method: "GET",
+      },
+    ]);
     expect(await isTrialRunning(first.orgId)).toBe(true);
 
     // The first workspace goes; the number comes back under a new email.
     await db.delete(organization).where(eq(organization.id, first.orgId));
     const second = await trialWorkspace("w2");
-    expect(await isTrialRunning(second.orgId)).toBe(true);
-    const again = await call(second.owner, "POST", connections(second.orgId), {
-      agentId: second.agentId,
-      phoneNumberId,
-    });
-    expect(again.status).toBe(201);
+    expect(
+      (await createNumber(second, { phoneNumberId, accessToken })).status,
+    ).toBe(201);
     expect(await isTrialRunning(second.orgId)).toBe(false);
   });
 
-  it("keys a test number once it is made live", async () => {
+  it("claims nothing without a token or when Meta refuses it", async () => {
     const phoneNumberId = freshId();
-    const first = await trialWorkspace("s1");
+    const accessToken = tokenFor({ [phoneNumberId]: freshDisplay() });
+    const noToken = await trialWorkspace("n2");
+    expect((await createNumber(noToken, { phoneNumberId })).status).toBe(201);
+    expect(graph.requests).toEqual([]);
+    await db.delete(organization).where(eq(organization.id, noToken.orgId));
+
+    // A token Meta does not accept for this number proves nothing.
+    const refused = await trialWorkspace("r2");
     expect(
       (
-        await call(first.owner, "POST", connections(first.orgId), {
-          agentId: first.agentId,
+        await createNumber(refused, {
           phoneNumberId,
+          accessToken: tokenFor({ [freshId()]: freshDisplay() }),
         })
       ).status,
+    ).toBe(201);
+    expect(graph.requests).toHaveLength(1);
+    await db.delete(organization).where(eq(organization.id, refused.orgId));
+
+    // Neither redeemed the number: the first proven connect keeps its trial.
+    const proven = await trialWorkspace("p2");
+    expect(
+      (await createNumber(proven, { phoneNumberId, accessToken })).status,
+    ).toBe(201);
+    expect(await isTrialRunning(proven.orgId)).toBe(true);
+  });
+
+  it("claims once a PATCH adds a token that passes", async () => {
+    const phoneNumberId = freshId();
+    const accessToken = tokenFor({ [phoneNumberId]: freshDisplay() });
+    const first = await trialWorkspace("a1");
+    expect(
+      (await createNumber(first, { phoneNumberId, accessToken })).status,
+    ).toBe(201);
+    await db.delete(organization).where(eq(organization.id, first.orgId));
+
+    const second = await trialWorkspace("a2");
+    const created = await createNumber(second, { phoneNumberId });
+    expect(created.status).toBe(201);
+    expect(await isTrialRunning(second.orgId)).toBe(true);
+    const { connection } = (await created.json()) as {
+      connection: { id: string };
+    };
+    const path = `${connections(second.orgId)}/${connection.id}`;
+
+    // A token Meta refuses changes nothing; one it accepts claims the number.
+    const bad = tokenFor({});
+    expect(
+      (await call(second.owner, "PATCH", path, { accessToken: bad })).status,
+    ).toBe(200);
+    expect(await isTrialRunning(second.orgId)).toBe(true);
+    expect(
+      (await call(second.owner, "PATCH", path, { accessToken })).status,
+    ).toBe(200);
+    expect(await isTrialRunning(second.orgId)).toBe(false);
+  });
+
+  it("keys a test number once it is made live with its stored token", async () => {
+    const phoneNumberId = freshId();
+    const accessToken = tokenFor({ [phoneNumberId]: freshDisplay() });
+    const first = await trialWorkspace("s1");
+    expect(
+      (await createNumber(first, { phoneNumberId, accessToken })).status,
     ).toBe(201);
     await db.delete(organization).where(eq(organization.id, first.orgId));
 
     const second = await trialWorkspace("s2");
-    const created = await call(
-      second.owner,
-      "POST",
-      connections(second.orgId),
-      { agentId: second.agentId, phoneNumberId, sandbox: true },
-    );
+    const created = await createNumber(second, {
+      phoneNumberId,
+      accessToken,
+      sandbox: true,
+    });
     expect(created.status).toBe(201);
-    // A test number is not a customer line: the trial keeps running.
+    // A test number is not a customer line: not checked, trial runs on.
+    expect(graph.requests).toHaveLength(1);
     expect(await isTrialRunning(second.orgId)).toBe(true);
 
     const { connection } = (await created.json()) as {
@@ -249,5 +382,43 @@ describe("WhatsApp number trial", () => {
     );
     expect(live.status).toBe(200);
     expect(await isTrialRunning(second.orgId)).toBe(false);
+  });
+
+  it("keys the verified number too, under a new phone number id", async () => {
+    const display = freshDisplay();
+    const firstId = freshId();
+    const first = await trialWorkspace("e3");
+    expect(
+      (
+        await createNumber(first, {
+          phoneNumberId: firstId,
+          accessToken: tokenFor({ [firstId]: display }),
+        })
+      ).status,
+    ).toBe(201);
+
+    // The same number moved to another Meta account gets a new id.
+    const secondId = freshId();
+    const second = await trialWorkspace("e4");
+    expect(
+      (
+        await createNumber(second, {
+          phoneNumberId: secondId,
+          accessToken: tokenFor({ [secondId]: display.replace(/ /g, "-") }),
+        })
+      ).status,
+    ).toBe(201);
+    expect(await isTrialRunning(second.orgId)).toBe(false);
+    expect(await isTrialRunning(first.orgId)).toBe(true);
+  });
+});
+
+describe("toE164", () => {
+  it("normalizes Meta's display number", () => {
+    expect(toE164("+966 55 123 4567")).toBe("+966551234567");
+    expect(toE164("1 (555) 010-9999")).toBe("+15550109999");
+    expect(toE164("0551234567")).toBeNull();
+    expect(toE164("12")).toBeNull();
+    expect(toE164(null)).toBeNull();
   });
 });

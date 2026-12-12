@@ -377,10 +377,10 @@ export const billingEmailOptOut = pgTable(
 
 /**
  * Store identities that already had a free trial (#669): a Salla merchant,
- * a Zid store or a WhatsApp number, so a new email cannot get a second
- * trial for the same store. A SHA-256 of `<kind>:<id>` is kept, not the id,
- * and it outlives the workspace (`workspaceId` goes null), like the user's
- * `trialRedeemedAt`.
+ * a Zid store or a WhatsApp number (id and E.164), so a new email cannot get
+ * a second trial for the same store. Only an HMAC of `<kind>:<id>` under a server
+ * key is kept (`api` module `billing/trial-identity`), and it outlives the
+ * workspace (`workspaceId` goes null), like the user's `trialRedeemedAt`.
  */
 export const trialRedemption = pgTable(
   "trial_redemption",

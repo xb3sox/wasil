@@ -1,7 +1,6 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
-import { claimTrialIdentity } from "@workspace/billing/server";
 import { eq } from "@workspace/db";
 import { organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -16,6 +15,7 @@ import {
   validate,
 } from "../../../middleware";
 import { extractRequestAuditMeta, recordAuditEvent } from "../../audit/service";
+import { claimTrialIdentity } from "../../billing/trial-identity";
 import { upsertSecret } from "../salla/connection";
 import {
   deleteZidSecrets,

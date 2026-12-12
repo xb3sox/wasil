@@ -3,7 +3,6 @@ import { randomBytes } from "node:crypto";
 import * as z from "zod";
 
 import { MemberRole } from "@workspace/auth";
-import { claimTrialIdentity } from "@workspace/billing/server";
 import { and, desc, eq } from "@workspace/db";
 import { channelConnection } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -22,6 +21,7 @@ import {
   throwRateLimitExceeded,
 } from "../abuse/rate-limiter";
 import { extractRequestAuditMeta, recordAuditEvent } from "../audit/service";
+import { claimTrialIdentities } from "../billing/trial-identity";
 import { assertAgentInWorkspace } from "../chat/service";
 import { isSallaConnected } from "../integrations/salla/connection";
 import { shopifyOrderTopicOf } from "../integrations/shopify/order-events";
@@ -41,6 +41,8 @@ import {
   upsertEventTemplate,
   upsertEventTemplateSchema,
 } from "./event-templates";
+import { verifyWhatsAppNumber } from "./graph-provider";
+import { decryptAccessToken } from "./outbox";
 import {
   encryptConnectionSecret,
   hashVerifyToken,
@@ -56,6 +58,7 @@ import {
   updateTemplateSchema,
 } from "./templates";
 
+import type { TrialIdentity } from "../billing/trial-identity";
 import type { User } from "@workspace/auth";
 import type { Context, Next } from "hono";
 
@@ -224,6 +227,30 @@ function rethrowConflict(error: unknown): never {
   });
 }
 
+/**
+ * The trial keys of a live number the token was proven to control (#669):
+ * its phone number id and, when Meta gives one, its E.164 number. None for
+ * a test number, a missing token or a failed Graph check.
+ */
+async function verifiedTrialIdentities(input: {
+  sandbox: boolean;
+  phoneNumberId: string;
+  accessToken: string | null | undefined;
+}): Promise<TrialIdentity[]> {
+  if (input.sandbox || !input.accessToken) return [];
+  const verified = await verifyWhatsAppNumber({
+    phoneNumberId: input.phoneNumberId,
+    accessToken: input.accessToken,
+  });
+  if (!verified) return [];
+  return [
+    { kind: "whatsapp", id: verified.phoneNumberId },
+    ...(verified.e164
+      ? [{ kind: "whatsapp_phone" as const, id: verified.e164 }]
+      : []),
+  ];
+}
+
 async function findConnection(workspaceId: string, connectionId: string) {
   const [row] = await db
     .select()
@@ -272,6 +299,12 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
       const body = c.req.valid("json");
       await assertAgentInWorkspace(workspaceId, body.agentId);
 
+      // Checked with Meta before the transaction: no network call holds it.
+      const trialIdentities = await verifiedTrialIdentities({
+        sandbox: body.sandbox,
+        phoneNumberId: body.phoneNumberId,
+        accessToken: body.accessToken,
+      });
       const id = generateId();
       const plainVerifyToken = body.verifyToken ?? generateVerifyToken();
       const created = await db
@@ -310,12 +343,11 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
             .returning();
           if (!row) throw new Error("Failed to create WhatsApp connection");
           // A number that already had a trial does not get another (#669).
-          const trialEnded = row.sandbox
-            ? false
-            : await claimTrialIdentity(tx, workspaceId, {
-                kind: "whatsapp",
-                id: row.phoneNumberId,
-              });
+          const trialEnded = await claimTrialIdentities(
+            tx,
+            workspaceId,
+            trialIdentities,
+          );
 
           await recordAuditEvent(
             {
@@ -369,6 +401,16 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
         body.verifyToken ??
         (body.regenerateVerifyToken ? generateVerifyToken() : undefined);
 
+      // A token added or a test number made live: checked with Meta first.
+      const isGoingLive = existing.sandbox && body.sandbox === false;
+      const trialIdentities =
+        body.accessToken || isGoingLive
+          ? await verifiedTrialIdentities({
+              sandbox: body.sandbox ?? existing.sandbox,
+              phoneNumberId: existing.phoneNumberId,
+              accessToken: body.accessToken ?? decryptAccessToken(existing),
+            })
+          : [];
       const updated = await db
         .transaction(async (tx) => {
           const [row] = await tx
@@ -416,14 +458,10 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
             )
             .returning();
           if (!row) throw new Error("Failed to update WhatsApp connection");
-          // A test number made live is keyed like a new one (#669).
-          const trialEnded =
-            existing.sandbox && !row.sandbox
-              ? await claimTrialIdentity(tx, workspaceId, {
-                  kind: "whatsapp",
-                  id: row.phoneNumberId,
-                })
-              : false;
+          // A live number with a new or first proven token is keyed (#669).
+          const trialEnded = row.sandbox
+            ? false
+            : await claimTrialIdentities(tx, workspaceId, trialIdentities);
 
           await recordAuditEvent(
             {
