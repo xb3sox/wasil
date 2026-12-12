@@ -12,6 +12,7 @@ import {
   lte,
   notExists,
   notInArray,
+  or,
   sql,
 } from "@workspace/db";
 import {
@@ -37,6 +38,11 @@ import type { SelectPaymentAttempt } from "@workspace/db/schema";
 export const RENEWAL_DEFAULTS = {
   /** The next period's invoice is issued this long before the current ends. */
   leadMs: 3 * 24 * 60 * 60 * 1000,
+  /**
+   * An annual period's renewal is issued (and its payer told, #590) this
+   * long before the year ends: a year's charge is announced a week ahead.
+   */
+  annualLeadMs: 7 * 24 * 60 * 60 * 1000,
   /**
    * The renewal invoice stays payable this long after the period ends; a
    * period that ended without one (worker down, invoice error) is still
@@ -70,6 +76,22 @@ export interface RenewalPriceChange {
   invoiceUrl: string;
 }
 
+/**
+ * The renewal invoice of an annual period, issued `annualLeadMs` before the
+ * year ends (#590): its payer is told the date and amount ahead of it.
+ */
+export interface RenewalNotice {
+  referenceId: string;
+  variantId: string;
+  /** Minor units of the renewal invoice (VAT included). */
+  amount: number;
+  currency: string;
+  /** When the current year ends and the renewed period starts. */
+  periodEndsAt: Date;
+  /** The hosted renewal invoice. */
+  invoiceUrl: string;
+}
+
 /** A lapsed period with an unpaid renewal, warned of or downgraded. */
 export interface RenewalDowngradeNotice {
   referenceId: string;
@@ -98,6 +120,12 @@ export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
    * stays issued.
    */
   onPriceChange?: (notice: RenewalPriceChange) => Promise<void>;
+  /**
+   * Called once per renewal invoice of an annual period issued before the
+   * year ends, unless `onPriceChange` was called for it (that notice names
+   * the date and amount too). A failure is logged; the invoice stays.
+   */
+  onRenewalNotice?: (notice: RenewalNotice) => Promise<void>;
   /**
    * Called at most once per unpaid renewal, `warnAfterMs` after its period
    * ended, while it can still be paid. A failure is logged.
@@ -201,7 +229,8 @@ const tenantFilter = (referenceIds?: string[]) =>
 
 /**
  * Moyasar has no subscriptions, so a renewal is the next period's hosted
- * invoice, issued `leadMs` before the paid period ends, or late (up to
+ * invoice, issued `leadMs` (`annualLeadMs` for a year, whose payer is
+ * told first: `onRenewalNotice`) before the paid period ends, or late (up to
  * `graceMs` after it ended) when no pass issued it in time (one per period:
  * the unique `renews_subscription_id` makes a second pass or worker a
  * no-op). Its hosted URL is stored on the attempt; the billing page shows
@@ -225,6 +254,7 @@ export const renewMoyasarSubscriptions = async (
   const {
     returnUrl,
     onPriceChange,
+    onRenewalNotice,
     onDowngradeWarning,
     onDowngrade,
     referenceIds,
@@ -266,6 +296,8 @@ export const renewMoyasarSubscriptions = async (
     referenceId: string;
     variantId: string;
     paidAmount: number;
+    /** The interval of the period ending now (what its lead is keyed on). */
+    interval: string | null;
   }) => {
     // Under the period's row lock, which the cancel flow also takes: the
     // answer read here is final until the renewal row is written (#585).
@@ -375,17 +407,40 @@ export const renewMoyasarSubscriptions = async (
 
     // A downgrade the store chose is not a catalog price change.
     if (
-      !onPriceChange ||
-      downgradeVariantId ||
-      attempt.amount === period.paidAmount
+      onPriceChange &&
+      !downgradeVariantId &&
+      attempt.amount !== period.paidAmount
+    ) {
+      try {
+        await onPriceChange({
+          referenceId: attempt.referenceId,
+          variantId: attempt.variantId,
+          previousAmount: period.paidAmount,
+          amount: attempt.amount,
+          currency: attempt.currency,
+          periodEndsAt: period.periodEndsAt,
+          invoiceUrl,
+        });
+      } catch (error) {
+        logger.error(
+          `[moyasar] price change notice for renewal ${attempt.id} failed: ${String(error)}`,
+        );
+      }
+      return;
+    }
+    // A year ending is announced before its renewal can be paid (#590);
+    // one already over is the overdue flow's (it is past due, not ahead).
+    if (
+      !onRenewalNotice ||
+      period.interval !== "year" ||
+      period.periodEndsAt.getTime() <= now.getTime()
     ) {
       return;
     }
     try {
-      await onPriceChange({
+      await onRenewalNotice({
         referenceId: attempt.referenceId,
         variantId: attempt.variantId,
-        previousAmount: period.paidAmount,
         amount: attempt.amount,
         currency: attempt.currency,
         periodEndsAt: period.periodEndsAt,
@@ -393,7 +448,7 @@ export const renewMoyasarSubscriptions = async (
       });
     } catch (error) {
       logger.error(
-        `[moyasar] price change notice for renewal ${attempt.id} failed: ${String(error)}`,
+        `[moyasar] renewal notice for renewal ${attempt.id} failed: ${String(error)}`,
       );
     }
   };
@@ -408,6 +463,7 @@ export const renewMoyasarSubscriptions = async (
         referenceId: paymentAttempt.referenceId,
         variantId: subscription.variantId,
         paidAmount: paymentAttempt.amount,
+        interval: paymentAttempt.interval,
       })
       .from(subscription)
       .innerJoin(customer, eq(customer.id, subscription.customerId))
@@ -420,9 +476,22 @@ export const renewMoyasarSubscriptions = async (
         and(
           eq(subscription.store, BillingProvider.MOYASAR),
           eq(subscription.status, "active"),
-          // Ending within the lead, or ended within the grace without one.
+          // Ending within the lead (a year's is longer), or ended within
+          // the grace without one.
           gt(subscription.periodEndsAt, new Date(now.getTime() - opts.graceMs)),
-          lte(subscription.periodEndsAt, new Date(now.getTime() + opts.leadMs)),
+          or(
+            lte(
+              subscription.periodEndsAt,
+              new Date(now.getTime() + opts.leadMs),
+            ),
+            and(
+              eq(paymentAttempt.interval, "year"),
+              lte(
+                subscription.periodEndsAt,
+                new Date(now.getTime() + opts.annualLeadMs),
+              ),
+            ),
+          ),
           inArray(paymentAttempt.status, [...SETTLED_STATUSES]),
           isNotNull(paymentAttempt.interval),
           notExists(

@@ -9,7 +9,8 @@
  * the period.
  *
  * Each pass first issues renewal invoices for periods about to end and
- * moves lapsed ones to `past_due` (issue #69); unpaid 7 days after the end
+ * moves lapsed ones to `past_due` (issue #69); a year's renewal is issued
+ * 7 days ahead and its payer emailed (issue #590); unpaid 7 days after the end
  * they are downgraded to Free, with an email on day 5 and at the downgrade
  * (issue #378). A renewal failure is logged and never blocks reconciliation.
  */
@@ -22,6 +23,7 @@ import { logger } from "@workspace/shared/logger";
 import { onPaymentEvent } from "./payment-events";
 import { billingPageUrl, notifyPriceChange } from "./price-change";
 import { notifyDowngrade, notifyDowngradeWarning } from "./renewal-downgrade";
+import { notifyRenewalNotice } from "./renewal-notice";
 
 import type {
   ReconcileOptions,
@@ -49,6 +51,7 @@ const runRenewals = async (referenceIds?: string[], now?: () => Date) => {
       // The workspace's billing page, where the renewal link is shown.
       returnUrl: renewalReturnUrl,
       onPriceChange: (notice) => notifyPriceChange(notice),
+      onRenewalNotice: (notice) => notifyRenewalNotice(notice),
       onDowngradeWarning: (notice) => notifyDowngradeWarning(notice),
       onDowngrade: (notice) => notifyDowngrade(notice),
       referenceIds,
