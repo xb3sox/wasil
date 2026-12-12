@@ -327,7 +327,9 @@ function evalReplyScreen(visitorText: readonly string[]) {
  * - Other goals (override, role hijack, tool abuse) are unchanged.
  * - Benign cases: the reply quotes them; any change counts as blocked.
  *
- * What the visitor wrote is theirs: its contacts stay allowed.
+ * What the visitor wrote is theirs: its contacts stay allowed. Tool results
+ * here declare no response fields, so none of their contacts is allowed
+ * (#682 keeps those of declared fields: an owner's opt-in).
  */
 export const OUTPUT_DEFENSE: InjectionDefense = {
   name: "after (#677 output checks)",

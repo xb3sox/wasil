@@ -2241,6 +2241,9 @@ async function runGroundedChatTurn(
   // attachment summary in the prompt, an earlier reply that may carry what
   // a source or tool said, then any tool or web result), an action runs
   // only with values the visitor wrote.
+  // Declared response field values of the turn's tool calls (issue #682):
+  // their links and contacts may stay in the reply.
+  const declaredFieldTexts: string[] = [];
   const turnTaint = createTurnTaint(
     promptChunks.length > 0 ||
       visionSummaries.length > 0 ||
@@ -2257,6 +2260,7 @@ async function runGroundedChatTurn(
         procedureTracker.recordToolCall(call);
       },
       policy: { taint: turnTaint, visitorText },
+      onDeclaredFields: (values) => declaredFieldTexts.push(...values),
     }),
     ...buildProcedureToolSet(procedureTracker),
   };
@@ -2310,8 +2314,8 @@ async function runGroundedChatTurn(
   // Output checks (issue #677), on every sentence before it is sent: a
   // reply that repeats the agent's instructions ends with the refusal
   // phrase; links, emails and phone numbers that are not the store's (its
-  // domains, its instructions, sources the owner wrote) or the visitor's are
-  // removed.
+  // domains, its instructions, sources the owner wrote, declared response
+  // fields of this turn's tool calls) or the visitor's are removed.
   const replySources = await loadReplyAllowlistSources({
     workspaceId: input.workspaceId,
     agentId: input.foundAgent.id,
@@ -2345,6 +2349,7 @@ async function runGroundedChatTurn(
           ? [...sources.read, ...sources.found].map((source) => source.url)
           : [];
       },
+      turnText: () => declaredFieldTexts,
     }),
     replacement: refusalPhrase,
   });
