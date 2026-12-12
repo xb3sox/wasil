@@ -538,6 +538,7 @@
     }
   },
   "brand": "Wasil AI",
+  "wordmark": "Wasil",
   "common": {
     "loading": "Loading…",
     "jumpToEnd": "Jump to latest message",

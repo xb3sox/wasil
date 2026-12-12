@@ -15,7 +15,7 @@
   },
   "home": {
     "heading": "Overview",
-    "description": "What your assistant did and what needs you, from your workspace's real data.",
+    "description": "What your agent did and what needs you, from your workspace's real data.",
     "periodLabel": "Period",
     "period": {
       "7": "Last 7 days",
@@ -125,7 +125,7 @@
       "visitor": "Visitor",
       "openInbox": "Open the inbox",
       "more": "and {{n}} more",
-      "unanswered": "Questions your assistant could not answer"
+      "unanswered": "Questions your agent could not answer"
     },
     "error": {
       "title": "The overview did not load",
@@ -180,7 +180,7 @@
   },
   "analytics": {
     "heading": "Analytics",
-    "description": "How customers reach your assistant and how it copes, from your workspace's real data.",
+    "description": "How customers reach your agent and how it copes, from your workspace's real data.",
     "filter": {
       "agent": "Agent",
       "allAgents": "All agents"
@@ -251,7 +251,7 @@
     },
     "resolution": {
       "title": "AI resolution rate",
-      "description": "Conversations your assistant resolved on its own: no teammate took part, the customer was not unhappy and did not come back about the same issue within 7 days.",
+      "description": "Conversations your agent resolved on its own: no teammate took part, the customer was not unhappy and did not come back about the same issue within 7 days.",
       "empty": "No analysed conversation has finished in this period yet. Each conversation is analysed about a minute after it goes quiet.",
       "rate": "Resolved by AI",
       "rateNote": "{{resolved}} of {{settled}} finished conversations whose 7-day return window is over. Conversations still going on are not counted.",
@@ -409,7 +409,8 @@
     "hostedCsatDown": "Not helpful",
     "hostedCsatThanks": "Thanks for your feedback.",
     "hostedCsatError": "Your rating was not saved. Try again.",
-    "hostedGreeting": "Hi! How can I help you?",
+    "hostedGreeting": "How can I help?",
+    "hostedAiChip": "AI agent",
     "hostedSuggestedHelp": "What can you help me with?",
     "hostedSuggestedContact": "How can I reach a team member?",
     "hostedEmpty": "Ask a question to get started.",
@@ -1600,9 +1601,9 @@
     },
     "unanswered": {
       "title": "Unanswered questions",
-      "description": "Questions your assistant could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
+      "description": "Questions your agent could not answer from its knowledge, most asked first. Answer one once and it becomes a Q&A source.",
       "back": "Back to knowledge",
-      "empty": "No open questions. Your assistant had an answer for everything it was asked.",
+      "empty": "No open questions. Your agent had an answer for everything it was asked.",
       "error": "The questions did not load.",
       "timesAsked_one": "Asked {{formatted}} time",
       "timesAsked_other": "Asked {{formatted}} times",
@@ -1764,7 +1765,7 @@
   },
   "inbox": {
     "title": "Inbox",
-    "description": "Reply to customers, take over from the AI and resolve conversations.",
+    "description": "Reply to customers, take over from the agent and resolve conversations.",
     "searchLabel": "Search conversations",
     "searchPlaceholder": "Search name, phone, message",
     "viewsLabel": "Conversation views",
@@ -1826,7 +1827,7 @@
     },
     "senders": {
       "visitor": "Customer",
-      "agent": "AI assistant",
+      "agent": "AI agent",
       "staff": "Team",
       "you": "You",
       "note": "Internal note",
@@ -1835,7 +1836,7 @@
     "actionsLabel": "Conversation actions",
     "actions": {
       "takeover": "Take over",
-      "resumeAi": "Resume AI",
+      "resumeAi": "Give back to agent",
       "resolve": "Resolve",
       "reopen": "Reopen",
       "assignMe": "Assign to me",
