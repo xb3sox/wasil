@@ -59,7 +59,7 @@ band. Product evidence over decoration. (Brand B, owner decision
 Every listed text pair meets WCAG AA (4.5:1). The indigo button is 7.26:1
 in light and 8.07:1 in dark. DESIGN.md has the full table.
 
-- **Type:** Readex Pro for display headings (Arabic and Latin), IBM Plex
+- **Type:** Alexandria for display headings (Arabic and Latin), IBM Plex
   Sans Arabic (Arabic and UI), Inter (Latin), IBM Plex Mono (IDs, code).
   Arabic line-height 1.75 for text, 1.3 for display. Never letter-space
   Arabic.
