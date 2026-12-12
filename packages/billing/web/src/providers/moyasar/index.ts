@@ -31,7 +31,9 @@ export type { SandboxOutcome } from "./sandbox";
 export { getSandboxInvoice, paySandboxInvoice } from "./sandbox-pay";
 export type { SandboxInvoiceView } from "./sandbox-pay";
 export type {
+  DunningStage,
   RenewalDowngradeNotice,
+  RenewalDunningNotice,
   RenewalNotice,
   RenewalOptions,
   RenewalPriceChange,

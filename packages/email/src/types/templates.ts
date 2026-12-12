@@ -93,10 +93,15 @@ interface LifecycleEmailVariables {
     renewsOn: string;
   };
   /** An unpaid renewal, before the workspace is downgraded (issue #378). */
+  /**
+   * Dunning (issue #670): sent on days 0, 3 and 6 of an unpaid renewal;
+   * `final` is the last notice before the downgrade to Free.
+   */
   [LifecycleEmailTemplate.RENEWAL_OVERDUE]: {
     url: string;
     amount: string;
     downgradesOn: string;
+    stage: "first" | "reminder" | "final";
   };
   /** The unpaid renewal's workspace was downgraded to Free (issue #378). */
   [LifecycleEmailTemplate.PLAN_DOWNGRADED]: { url: string };

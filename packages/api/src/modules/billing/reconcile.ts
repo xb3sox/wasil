@@ -11,8 +11,9 @@
  * Each pass first issues renewal invoices for periods about to end and
  * moves lapsed ones to `past_due` (issue #69); a year's renewal is issued
  * 7 days ahead and its payer emailed (issue #590); unpaid 7 days after the end
- * they are downgraded to Free, with an email on day 5 and at the downgrade
- * (issue #378). A renewal failure is logged and never blocks reconciliation.
+ * they are downgraded to Free, with dunning emails on days 0, 3 and 6
+ * (issue #670) and one at the downgrade (issue #378). A renewal failure is
+ * logged and never blocks reconciliation.
  */
 import {
   reconcileMoyasarPayments,
