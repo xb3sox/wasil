@@ -509,13 +509,14 @@ export const renewMoyasarSubscriptions = async (
 
   // Dunning: one notice per step while the renewal can still be paid.
   const steps = [...opts.dunningAfterMs].sort((a, b) => a - b);
+  const DUNNED_STATUSES = ["pending", "failed", "rejected"] as const;
   const downgradeFrom = new Date(now.getTime() - opts.graceMs);
   if (steps.length) {
     for (const row of await lapsedRenewals(
       and(
         lte(subscription.periodEndsAt, new Date(now.getTime() - steps[0]!)),
         gt(subscription.periodEndsAt, downgradeFrom),
-        inArray(renewal.status, ["pending", "failed", "rejected"]),
+        inArray(renewal.status, [...DUNNED_STATUSES]),
       ),
       referenceIds,
     )) {
@@ -526,13 +527,15 @@ export const renewMoyasarSubscriptions = async (
       const stepAt = new Date(row.periodEndsAt.getTime() + steps[step]!);
       // `downgradeWarnedAt` is when the last notice went out: a step is due
       // until a notice is sent at or after its time. The conditional write
-      // claims it: one per step, even with several workers.
+      // claims it: one per step, even with several workers, and only while
+      // still unpaid (paid since the read: no notice).
       const claimed = await db
         .update(paymentAttempt)
         .set({ downgradeWarnedAt: now })
         .where(
           and(
             eq(paymentAttempt.id, row.attemptId),
+            inArray(paymentAttempt.status, [...DUNNED_STATUSES]),
             or(
               isNull(paymentAttempt.downgradeWarnedAt),
               lt(paymentAttempt.downgradeWarnedAt, stepAt),
@@ -664,9 +667,10 @@ const notify = async <N extends RenewalDowngradeNotice>(
   }
 };
 
+/** The last step is the final notice (even when it is the only one). */
 const stageOf = (step: number, count: number): DunningStage => {
-  if (step === 0) return "first";
-  return step === count - 1 ? "final" : "reminder";
+  if (step === count - 1) return "final";
+  return step === 0 ? "first" : "reminder";
 };
 
 type LapsedRenewal = Awaited<ReturnType<typeof lapsedRenewals>>[number];

@@ -2339,6 +2339,29 @@ describe("moyasar renewal", () => {
       }
     });
 
+    it("sends no dunning notice for a renewal paid during the pass", async () => {
+      const a = await lapsedRenewal("lapse-race-a");
+      const b = await lapsedRenewal("lapse-race-b");
+      const [first, second] = [a, b].sort(
+        (x, y) => x.endsAt.getTime() - y.endsAt.getTime(),
+      );
+      const warned: string[] = [];
+      const result = await renewMoyasarSubscriptions({
+        returnUrl: RETURN_URL,
+        referenceIds: [first!.referenceId, second!.referenceId],
+        now: () => new Date(second!.endsAt.getTime() + 3 * DAY),
+        // The first notice's send: the other renewal is paid meanwhile.
+        onDowngradeWarning: async (notice) => {
+          warned.push(notice.referenceId);
+          if (warned.length > 1) return;
+          const paid = sim.pay(second!.renewal.providerInvoiceId!);
+          expect((await webhook(paid.id)).status).toBe(200);
+        },
+      });
+      expect(warned).toEqual([first!.referenceId]);
+      expect(result).toMatchObject({ warned: 1 });
+    });
+
     it("downgrades to Free 7 days after the period end and cancels the open invoice", async () => {
       const { referenceId, endsAt, subscriptionId, renewal } =
         await lapsedRenewal("lapse-down");
