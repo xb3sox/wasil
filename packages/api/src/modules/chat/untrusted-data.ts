@@ -81,13 +81,9 @@ export function declaredFieldValues(
   },
 ): string[] {
   if (!options.responseSchema) return [];
+  // Strings only: a number (a total, an id) is never a phone number.
   return Object.values(asRecord(shapeActionResult(body, options))).flatMap(
-    (value) =>
-      typeof value === "string"
-        ? [screenUntrustedText(value)]
-        : typeof value === "number"
-          ? [String(value)]
-          : [],
+    (value) => (typeof value === "string" ? [screenUntrustedText(value)] : []),
   );
 }
 

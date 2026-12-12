@@ -85,7 +85,7 @@ describe("action results as parsed data (#630)", () => {
 });
 
 describe("declared response fields as reply contacts (#682)", () => {
-  it("lists the declared values the model reads, nothing undeclared", () => {
+  it("lists the declared string values the model reads, nothing undeclared or numeric", () => {
     expect(
       declaredFieldValues(
         {
@@ -98,12 +98,7 @@ describe("declared response fields as reply contacts (#682)", () => {
         },
         { responseSchema, kind: "http_action" },
       ),
-    ).toEqual([
-      "1182",
-      "shipped",
-      "966551234567",
-      "See track.carrier.example/ZX9",
-    ]);
+    ).toEqual(["1182", "shipped", "See track.carrier.example/ZX9"]);
   });
 
   it("lists nothing for an action that declares no fields", () => {

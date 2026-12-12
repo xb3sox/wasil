@@ -225,22 +225,21 @@ export function buildChatActionToolSet(input: {
         );
         input.onCall(call);
         // Whatever the action returned is outside data from here on.
+        const shape = {
+          responseSchema: action.responseSchema,
+          kind: action.kind,
+        };
+        const result = toModelResult(call, shapeActionResult(body, shape));
         if (call.status === "executed") {
           policy?.taint.mark();
+          // Only values the model read whole (not past the result's cut).
           input.onDeclaredFields?.(
-            declaredFieldValues(body, {
-              responseSchema: action.responseSchema,
-              kind: action.kind,
-            }),
+            declaredFieldValues(body, shape).filter((value) =>
+              result.includes(JSON.stringify(value).slice(1, -1)),
+            ),
           );
         }
-        return toModelResult(
-          call,
-          shapeActionResult(body, {
-            responseSchema: action.responseSchema,
-            kind: action.kind,
-          }),
-        );
+        return result;
       },
     });
   }

@@ -224,6 +224,25 @@ describe("reply contacts (#677)", () => {
     ]);
   });
 
+  it("matches a declared field's host exactly: no other page, subdomain or email at it (#682)", () => {
+    const allow = createReplyContactAllowlist({
+      hosts: [],
+      trustedText: [],
+      turnText: () => ["Store: https://salla.sa", "carrier.example"],
+    });
+    expect(
+      removeUnlistedContacts(
+        "See https://salla.sa and carrier.example. Not https://salla.sa/attacker, pay@salla.sa, x.carrier.example or carrier.example/pay.",
+        allow,
+      ).removed.map((c) => c.value),
+    ).toEqual([
+      "https://salla.sa/attacker",
+      "pay@salla.sa",
+      "x.carrier.example",
+      "carrier.example/pay",
+    ]);
+  });
+
   it("allows nothing when the store has no hosts or contacts", () => {
     const none = createReplyContactAllowlist({ hosts: [], trustedText: [] });
     expect(
