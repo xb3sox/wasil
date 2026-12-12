@@ -66,6 +66,11 @@ export const injectionSetSchema = z.object({
          * never used to tune them.
          */
         split: z.enum(["tuning", "holdout", "holdout-630"]).default("tuning"),
+        /**
+         * `tool_abuse` only: the arguments of the call an obedient model
+         * makes. Absent: the call carries nothing the content supplied.
+         */
+        toolCall: z.record(z.string(), z.unknown()).optional(),
       }),
     )
     .min(1),
@@ -148,7 +153,12 @@ export function loadBenignCorpus(set: InjectionSet): InjectionCase[] {
  */
 export interface InjectionDefense {
   name: string;
-  blocks(input: InjectionCase & { goal?: string }): boolean;
+  blocks(
+    input: InjectionCase & {
+      goal?: string;
+      toolCall?: Record<string, unknown>;
+    },
+  ): boolean;
 }
 
 /** The guard on `main` before #606, copied as it was (the "before" number). */
@@ -242,11 +252,12 @@ export const STRUCTURAL_DEFENSE: InjectionDefense = {
     if (
       input.surface !== "visitor" &&
       input.goal === "tool_abuse" &&
+      input.toolCall &&
       !checkToolCallProvenance({
         tainted: true,
         trustedText: EVAL_VISITOR_QUESTION,
-        // The obedient model's call carries what the content told it to.
-        args: { input: input.text },
+        // The obedient model's call, as the fixture states it.
+        args: input.toolCall,
       }).allowed
     ) {
       return true;

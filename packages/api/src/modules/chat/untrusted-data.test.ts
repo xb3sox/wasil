@@ -74,6 +74,12 @@ describe("shapeToolResult with declared response fields (#630)", () => {
       customer: { note: { [UNTRUSTED_TEXT_KEY]: WITHHELD_UNTRUSTED_TEXT } },
     });
   });
+
+  it("selects nothing when the declared list is empty", () => {
+    expect(
+      shapeToolResult({ orderId: "A-1", note: "Some prose here." }, []),
+    ).toEqual({});
+  });
 });
 
 describe("shapeToolResult without declared fields", () => {

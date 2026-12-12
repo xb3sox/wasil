@@ -64,7 +64,8 @@ export function shapeToolResult(
   options: { maxChars?: number } = {},
 ): unknown {
   const budget: Budget = { left: options.maxChars ?? Infinity };
-  if (fields && fields.length > 0) {
+  // A declared list, even an empty one, is the whole allowlist.
+  if (fields) {
     const shaped: Record<string, unknown> = {};
     for (const field of fields) {
       pickPath(value, shaped, field.path.split("."), field, budget);
