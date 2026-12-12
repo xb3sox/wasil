@@ -82,10 +82,7 @@
         "noCard": "No card needed",
         "languages": "Arabic and English"
       },
-      "lede": "Answers your website visitors from your own content, shows its sources, and lets your team take over any conversation.",
-      "scene": {
-        "label": "Example of Wasil at work: knowledge sources, your team's inbox and the chat on your website"
-      }
+      "lede": "Answers your website visitors from your own content, shows its sources, and lets your team take over any conversation."
     },
     "demo": {
       "label": "Example conversation with a store's website agent",
@@ -176,8 +173,7 @@
       "title": "Plans and prices aren't final yet",
       "titleLive": "Start free, and pay online when you need more",
       "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
-      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
-      "cta": "Ask us about plans"
+      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard."
     },
     "faq": {
       "title": "Before you start",

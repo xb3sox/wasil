@@ -62,11 +62,8 @@ export const HeroScene = async () => {
         replayLabel={t("landing.demo.replay")}
         replayClassName="-bottom-11 end-0 sm:-bottom-12"
       >
-        <div
-          role="group"
-          aria-label={t("landing.hero.scene.label")}
-          className="bg-card grid grid-cols-1 gap-3 rounded-t-2xl border border-b-0 p-2.5 pb-0 shadow-[0_24px_48px_-16px_rgb(4_6_20/0.55)] sm:gap-4 sm:p-4 sm:pb-0 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]"
-        >
+        {/* Each panel names itself; phones show the chat panel only. */}
+        <div className="bg-card grid grid-cols-1 gap-3 rounded-t-2xl border border-b-0 p-2.5 pb-0 shadow-[0_24px_48px_-16px_rgb(4_6_20/0.55)] sm:gap-4 sm:p-4 sm:pb-0 md:grid-cols-[minmax(0,0.9fr)_minmax(0,1.1fr)]">
           <div className="hidden min-w-0 flex-col gap-4 md:flex">
             {/* 1. Knowledge sources */}
             <div

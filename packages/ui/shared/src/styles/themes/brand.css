@@ -93,7 +93,8 @@
 /*
  * Paper: a light product surface placed on the night (the hero's chat
  * widget, #271). It pins the light token values so the widget reads as it
- * does on a customer's site in both themes.
+ * does on a customer's site in both themes. Its children sit inside the
+ * night's `.dark`, so use tokens there, never `dark:` utilities.
  */
 .paper {
   color-scheme: light;
@@ -101,18 +102,30 @@
   --foreground: oklch(0.235 0.022 252);
   --card: oklch(1 0 0);
   --card-foreground: oklch(0.235 0.022 252);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.235 0.022 252);
   --primary: oklch(0.45 0.12 268);
   --primary-foreground: oklch(0.985 0.005 95);
   --secondary: oklch(0.955 0.008 100);
   --secondary-foreground: oklch(0.3 0.02 252);
   --muted: oklch(0.962 0.006 100);
   --muted-foreground: oklch(0.51 0.02 250);
+  --accent: oklch(0.95 0.02 268);
+  --accent-foreground: oklch(0.38 0.1 268);
+  --success: oklch(0.52 0.12 155);
+  --success-foreground: oklch(0.99 0 0);
   --warning: oklch(0.52 0.12 65);
+  --warning-foreground: oklch(0.99 0 0);
+  --destructive: oklch(0.5 0.19 27);
+  --destructive-foreground: oklch(0.99 0 0);
   --info: oklch(0.52 0.12 240);
+  --info-foreground: oklch(0.99 0 0);
   --ai: oklch(0.96 0.018 268);
   --ai-foreground: oklch(0.36 0.1 268);
   --border: oklch(0.9 0.008 100);
+  --input: oklch(0.9 0.008 100);
   --ring: oklch(0.45 0.12 268);
+  --brand-highlight: oklch(0.45 0.12 268);
   background-color: var(--card);
   color: var(--card-foreground);
 }

@@ -178,7 +178,7 @@ Rules:
 - Display headings: weight 600, tracking -0.03em at most on Latin, none on
   Arabic; Arabic display line-height 1.3 to 1.35.
 - Two-tone headline: the lead clause in ink and the continuation in
-  `--brand-highlight` (indigo; saffron inside the night band). The split is
+  `--brand-highlight` (indigo; the glow inside the night band). The split is
   at the first comma or full stop of the real sentence.
 - No eyebrow or kicker label above a heading; the heading carries itself.
 - Micro type: `text-2xs` (0.6875 rem) and `text-3xs` (0.625 rem) for
@@ -216,8 +216,9 @@ Defined in `packages/ui/shared/src/styles/themes/brand.css`.
   17.48:1, muted 8.97:1. Its primary, ring and highlight are the glow.
 - **Glow** (`--glow`, `bg-glow`, `text-glow`; ink `--glow-foreground`): the
   brighter indigo for dark surfaces only, the same in both themes. Glow on
-  night 6.48:1, on the night card 5.95:1; ink on glow 6.48:1. One accent:
-  never next to saffron.
+  night 6.48:1, on the night card 5.95:1; ink on glow 6.48:1. It is the
+  only accent on the night; status colours (warning, success) keep their
+  meaning there.
 - **Paper** (`.paper`): pins the light tokens on a product surface placed on
   the night (the hero chat widget), so it reads as on a customer's site.
 - **Stages** (`.stage`, `.stage stage-saffron`): saturated panels behind
