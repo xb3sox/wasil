@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import * as z from "zod";
 
 import { MemberRole } from "@workspace/auth";
+import { claimTrialIdentity } from "@workspace/billing/server";
 import { and, desc, eq } from "@workspace/db";
 import { channelConnection } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -308,6 +309,13 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
             })
             .returning();
           if (!row) throw new Error("Failed to create WhatsApp connection");
+          // A number that already had a trial does not get another (#669).
+          const trialEnded = row.sandbox
+            ? false
+            : await claimTrialIdentity(tx, workspaceId, {
+                kind: "whatsapp",
+                id: row.phoneNumberId,
+              });
 
           await recordAuditEvent(
             {
@@ -324,6 +332,7 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
                 sandbox: row.sandbox,
                 hasAccessToken: row.accessTokenEncrypted !== null,
                 hasAppSecret: row.appSecretEncrypted !== null,
+                ...(trialEnded ? { trialEnded } : {}),
               },
             },
             tx,
@@ -407,6 +416,14 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
             )
             .returning();
           if (!row) throw new Error("Failed to update WhatsApp connection");
+          // A test number made live is keyed like a new one (#669).
+          const trialEnded =
+            existing.sandbox && !row.sandbox
+              ? await claimTrialIdentity(tx, workspaceId, {
+                  kind: "whatsapp",
+                  id: row.phoneNumberId,
+                })
+              : false;
 
           await recordAuditEvent(
             {
@@ -436,6 +453,7 @@ export const whatsappRouter = new Hono<{ Variables: { user: User } }>()
                 accessTokenRotated: Boolean(body.accessToken),
                 appSecretRotated: Boolean(body.appSecret),
                 verifyTokenRotated: Boolean(newVerifyToken),
+                ...(trialEnded ? { trialEnded } : {}),
               },
             },
             tx,

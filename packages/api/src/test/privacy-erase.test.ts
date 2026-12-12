@@ -321,6 +321,9 @@ const GLOBAL_TABLES = [
   // The weekly customer health digest's claim per ISO week (#586):
   // platform-wide, no workspace or personal data.
   "health_digest",
+  // Store identities that had a trial (#669): a SHA-256 of the store or
+  // number id and the redeeming workspace, set null when it is deleted.
+  "trial_redemption",
 ];
 
 type Ws = "a" | "b";

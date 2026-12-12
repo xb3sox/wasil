@@ -1,6 +1,7 @@
 import { Hono } from "hono";
 import * as z from "zod";
 
+import { claimTrialIdentity } from "@workspace/billing/server";
 import { eq } from "@workspace/db";
 import { organization } from "@workspace/db/schema";
 import { db } from "@workspace/db/server";
@@ -164,6 +165,11 @@ export const sallaPublicRouter = new Hono()
           value: merchantId,
           userId,
         });
+        // A store that already had a trial does not get another (#669).
+        const trialEnded = await claimTrialIdentity(tx, state.workspaceId, {
+          kind: "salla",
+          id: merchantId,
+        });
         await recordAuditEvent(
           {
             workspaceId: state.workspaceId,
@@ -173,7 +179,11 @@ export const sallaPublicRouter = new Hono()
             resourceType: "integration",
             resourceId: merchantId,
             ...extractRequestAuditMeta(c),
-            diff: replaced ? { merchantId, replaced } : { merchantId },
+            diff: {
+              merchantId,
+              ...(replaced ? { replaced } : {}),
+              ...(trialEnded ? { trialEnded } : {}),
+            },
           },
           tx,
         );

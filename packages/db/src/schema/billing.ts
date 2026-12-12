@@ -18,7 +18,7 @@ import {
   createSelectSchema,
   createUpdateSchema,
 } from "../lib/zod";
-import { user } from "./auth";
+import { organization, user } from "./auth";
 
 import type * as z from "zod";
 
@@ -373,6 +373,26 @@ export const billingEmailOptOut = pgTable(
     createdAt: timestamp().notNull().defaultNow(),
   },
   (t) => [unique().on(t.userId, t.topic)],
+);
+
+/**
+ * Store identities that already had a free trial (#669): a Salla merchant,
+ * a Zid store or a WhatsApp number, so a new email cannot get a second
+ * trial for the same store. A SHA-256 of `<kind>:<id>` is kept, not the id,
+ * and it outlives the workspace (`workspaceId` goes null), like the user's
+ * `trialRedeemedAt`.
+ */
+export const trialRedemption = pgTable(
+  "trial_redemption",
+  {
+    identityHash: text().primaryKey(),
+    /** The workspace whose trial redeemed it; it may reconnect the store. */
+    workspaceId: text().references(() => organization.id, {
+      onDelete: "set null",
+    }),
+    redeemedAt: timestamp().notNull().defaultNow(),
+  },
+  (t) => [index("trial_redemption_workspace_idx").on(t.workspaceId)],
 );
 
 export const customerRelations = relations(customer, ({ many }) => ({
