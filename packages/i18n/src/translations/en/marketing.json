@@ -170,10 +170,30 @@
     },
     "pricing": {
       "eyebrow": "Pricing",
-      "title": "Plans and prices aren't final yet",
+      "title": "Simple pricing in riyals",
       "titleLive": "Start free, and pay online when you need more",
-      "body": "You can create an account and start free within the free plan's limits, with no card. Paid plans and their prices are still being decided.",
-      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard."
+      "body": "Start free with no card. Paid plans are in SAR, monthly or yearly; talk to us to start one today.",
+      "bodyLive": "Start free within the free plan's limits, with no card. When you need more, choose a paid plan and pay online from your dashboard.",
+      "cta": "Talk to us",
+      "perMonth": "/ month",
+      "vatNote": "Prices exclude {{rate}}% VAT, which is added at checkout.",
+      "perYear": "/ year",
+      "period": {
+        "label": "Billing period",
+        "monthly": "Monthly",
+        "yearly_one": "Yearly ({{count}} month free)",
+        "yearly_other": "Yearly ({{count}} months free)"
+      },
+      "savings_one": "{{count}} month free",
+      "savings_other": "{{count}} months free",
+      "conversations_one": "{{formatted}} conversation a month",
+      "conversations_other": "{{formatted}} conversations a month",
+      "members_one": "{{formatted}} team member",
+      "members_other": "Up to {{formatted}} team members",
+      "trial_one": "Your first workspace gets the {{plan}} plan free for {{count}} day, no card needed.",
+      "trial_other": "Your first workspace gets the {{plan}} plan free for {{count}} days, no card needed.",
+      "founding": "Founding 50: the first {{stores}} stores that subscribe before {{date}} get {{percent}}% off for {{months}} months, with the plan's limits locked as they are today.",
+      "metaFees": "Meta's WhatsApp messaging fees are passed through at cost."
     },
     "faq": {
       "title": "Before you start",
@@ -182,7 +202,7 @@
       "items": {
         "price": {
           "q": "How much does it cost?",
-          "a": "Prices aren't final yet. Signing up is free and needs no card, and you start within the free plan's limits. If you have questions about plans, <contact>contact us</contact>.",
+          "a": "Signing up is free and needs no card, and you start within the free plan's limits. Paid plan prices are on the pricing page; online payment isn't open yet, so <contact>contact us</contact> to start one.",
           "aLive": "Signing up is free and needs no card, and you start within the free plan's limits. When you need more, choose a paid plan and pay online from your dashboard."
         },
         "arabic": {

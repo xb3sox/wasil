@@ -428,8 +428,12 @@
     },
     "renewalOverdue": {
       "subject": "Your Wasil renewal is unpaid",
+      "reminderSubject": "Reminder: your Wasil renewal is still unpaid",
+      "finalSubject": "Your Wasil plan moves to Free tomorrow",
       "preview": "Pay your renewal to keep your plan.",
+      "finalPreview": "Pay today to keep your plan.",
       "heading": "Your renewal is still unpaid",
+      "finalHeading": "Last day to pay your renewal",
       "body": "Your renewal invoice of {{amount}} is unpaid. Pay it before {{date}} to keep your plan; after that, your workspace moves to the Free plan.",
       "cta": "Pay renewal"
     },
