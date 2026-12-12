@@ -285,6 +285,14 @@ export interface ReplyAllowlistInput {
   trustedText: readonly string[];
   /** Exact URLs allowed this turn (web pages the agent found or read). */
   urls?: () => readonly string[];
+  /**
+   * Text added during the turn: the declared response fields of the turn's
+   * tool calls (issue #682). Outside data, so its contacts match exactly:
+   * an email or phone number as written, a link or host at that page only
+   * (no pages under it, no subdomains). Read at each check; entries are
+   * only ever appended.
+   */
+  turnText?: () => readonly string[];
 }
 
 function normalizeHostEntry(entry: string): string {
@@ -327,7 +335,7 @@ export function createReplyContactAllowlist(
       if (host) hosts.add(host);
     }
   }
-  for (const text of input.trustedText) {
+  const trust = (text: string) => {
     for (const contact of findReplyContacts(text)) {
       if (contact.kind === "phone") {
         phones.add(phoneKey(contact.value));
@@ -342,7 +350,24 @@ export function createReplyContactAllowlist(
       if (key.path === "") hosts.add(key.host);
       else pages.push(key);
     }
-  }
+  };
+  for (const text of input.trustedText) trust(text);
+  const turnPages: Array<{ host: string; path: string }> = [];
+  let turnTextRead = 0;
+  const readTurnText = () => {
+    const added = input.turnText?.() ?? [];
+    for (; turnTextRead < added.length; turnTextRead++) {
+      for (const contact of findReplyContacts(added[turnTextRead] ?? "")) {
+        if (contact.kind === "phone") phones.add(phoneKey(contact.value));
+        else if (contact.kind === "email") {
+          emails.add(contact.value.toLowerCase());
+        } else {
+          const key = linkKey(contact);
+          if (key && key.host !== RELATIVE_HOST) turnPages.push(key);
+        }
+      }
+    }
+  };
   const hostAllowed = (host: string) =>
     [...hosts].some(
       (allowed) => host === allowed || host.endsWith(`.${allowed}`),
@@ -354,6 +379,7 @@ export function createReplyContactAllowlist(
         (key.path === page.path || key.path.startsWith(`${page.path}/`)),
     );
   return (contact) => {
+    readTurnText();
     if (contact.kind === "phone") return phones.has(phoneKey(contact.value));
     if (contact.kind === "email" && emails.has(contact.value.toLowerCase())) {
       return true;
@@ -362,6 +388,12 @@ export function createReplyContactAllowlist(
     if (!key) return false;
     if (key.host === RELATIVE_HOST) return contact.kind === "url";
     if (hostAllowed(key.host) || pageAllowed(key)) return true;
+    if (
+      contact.kind !== "email" &&
+      turnPages.some((page) => page.host === key.host && page.path === key.path)
+    ) {
+      return true;
+    }
     return (input.urls?.() ?? []).some((url) => {
       const allowed = linkKey({ kind: "url", value: url });
       return (
