@@ -56,8 +56,8 @@ const MONTHLY = billingConfig.plans
       v.cost > 0,
   ) as { id: string; cost: number };
 
-/** A one-time config price (halalas). */
-const ONE_TIME = billingConfig.plans
+/** A one-time config price (halalas), or none. */
+const ONE_TIME = (billingConfig.plans
   .flatMap((plan) => plan.variants)
   .find(
     (v) =>
@@ -65,7 +65,9 @@ const ONE_TIME = billingConfig.plans
       "cost" in v &&
       typeof v.cost === "number" &&
       v.cost > 0,
-  ) as { id: string; cost: number };
+  ) as { id: string; cost: number } | undefined) ??
+  // #350 sells no one-time plan: an unpriced order adds nothing.
+  { id: "no-one-time-variant", cost: 0 };
 
 interface Actor {
   id: string;
