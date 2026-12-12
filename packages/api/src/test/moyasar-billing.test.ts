@@ -19,7 +19,10 @@ import { logger } from "@workspace/shared/logger";
 
 import { createMoyasarSimulator } from "./moyasar-simulator";
 
-import type { RenewalDowngradeNotice } from "@workspace/billing-web/moyasar";
+import type {
+  RenewalDowngradeNotice,
+  RenewalDunningNotice,
+} from "@workspace/billing-web/moyasar";
 
 const SECRET = vi.hoisted(() => {
   const secret = "whsec_test_moyasar_0123456789";
@@ -2225,7 +2228,7 @@ describe("moyasar renewal", () => {
   describe("unpaid renewal downgrade (#378)", () => {
     /** A pass at `at` that records every notice it sends. */
     const passAt = async (referenceId: string, at: Date) => {
-      const warnings: RenewalDowngradeNotice[] = [];
+      const warnings: RenewalDunningNotice[] = [];
       const downgrades: RenewalDowngradeNotice[] = [];
       const result = await renewMoyasarSubscriptions({
         returnUrl: RETURN_URL,
@@ -2250,9 +2253,13 @@ describe("moyasar renewal", () => {
       const { subscriptionId } = await periodEndingAt(referenceId, endsAt);
       await renew(referenceId);
       const [renewal] = await renewalOf(subscriptionId);
-      await renew(referenceId, new Date(endsAt.getTime() + 60_000));
+      // Day 0: the pass that moves it to past_due sends the first notice.
+      const lapse = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 60_000),
+      );
       expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
-      return { referenceId, endsAt, subscriptionId, renewal: renewal! };
+      return { referenceId, endsAt, subscriptionId, renewal: renewal!, lapse };
     }
 
     it("keeps the renewal invoice payable for the whole 7-day grace", async () => {
@@ -2263,42 +2270,73 @@ describe("moyasar renewal", () => {
       );
     });
 
-    it("warns the owner once on day 5, before the downgrade", async () => {
-      const { referenceId, endsAt, subscriptionId, renewal } =
+    it("sends dunning notices on days 0, 3 and 6, once each, before the downgrade", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal, lapse } =
         await lapsedRenewal("lapse-warn");
-
-      const day4 = await passAt(
+      const at = (days: number, ms = 0) =>
+        new Date(endsAt.getTime() + days * DAY + ms);
+      const notice = (stage: string) => ({
         referenceId,
-        new Date(endsAt.getTime() + 4 * DAY),
-      );
-      expect(day4.warnings).toHaveLength(0);
+        variantId: "sar-month",
+        amount: 9_900,
+        currency: "SAR",
+        periodEndsAt: endsAt,
+        downgradesAt: at(7),
+        invoiceUrl: renewal.providerInvoiceUrl,
+        stage,
+      });
 
-      const day5 = await passAt(
-        referenceId,
-        new Date(endsAt.getTime() + 5 * DAY + 60_000),
-      );
-      expect(day5.result).toMatchObject({ warned: 1, downgraded: 0 });
-      expect(day5.warnings).toEqual([
-        {
-          referenceId,
-          variantId: "sar-month",
-          amount: 9_900,
-          currency: "SAR",
-          periodEndsAt: endsAt,
-          downgradesAt: new Date(endsAt.getTime() + 7 * DAY),
-          invoiceUrl: renewal.providerInvoiceUrl,
-        },
-      ]);
-      expect(day5.downgrades).toHaveLength(0);
+      // Day 0: the pass that moved it to past_due; then its re-runs.
+      expect(lapse.result).toMatchObject({ pastDue: 1, warned: 1 });
+      expect(lapse.warnings).toEqual([notice("first")]);
+      expect(lapse.downgrades).toHaveLength(0);
+      const day2 = await passAt(referenceId, at(2));
+      expect(day2.warnings).toHaveLength(0);
+
+      const day3 = await passAt(referenceId, at(3));
+      expect(day3.result).toMatchObject({ warned: 1, downgraded: 0 });
+      expect(day3.warnings).toEqual([notice("reminder")]);
+      expect((await passAt(referenceId, at(5))).warnings).toHaveLength(0);
+
+      const day6 = await passAt(referenceId, at(6, 60_000));
+      expect(day6.result).toMatchObject({ warned: 1, downgraded: 0 });
+      expect(day6.warnings).toEqual([notice("final")]);
+      expect(day6.downgrades).toHaveLength(0);
       expect(await statusOf(referenceId, subscriptionId)).toBe("past_due");
 
-      // Re-run (another worker, the next pass): no second warning.
-      const again = await passAt(
-        referenceId,
-        new Date(endsAt.getTime() + 6 * DAY),
-      );
+      // Re-run (another worker, the next pass): no further notice.
+      const again = await passAt(referenceId, at(7, -60_000));
       expect(again.result).toMatchObject({ warned: 0, downgraded: 0 });
       expect(again.warnings).toHaveLength(0);
+    });
+
+    it("sends only the latest due notice after a missed pass", async () => {
+      const { referenceId, endsAt } = await lapsedRenewal("lapse-late");
+      // Day 0 ran in `lapsedRenewal`; no pass ran on days 1 to 5.
+      const day6 = await passAt(
+        referenceId,
+        new Date(endsAt.getTime() + 6 * DAY + 60_000),
+      );
+      expect(day6.warnings.map((n) => n.stage)).toEqual(["final"]);
+    });
+
+    it("sends no dunning notice once the renewal is paid", async () => {
+      const { referenceId, endsAt, subscriptionId, renewal, lapse } =
+        await lapsedRenewal("lapse-dun-paid");
+      expect(lapse.warnings).toHaveLength(1);
+
+      const paid = sim.pay(renewal.providerInvoiceId!);
+      expect((await webhook(paid.id)).status).toBe(200);
+      expect(await statusOf(referenceId, subscriptionId)).toBe("active");
+
+      for (const days of [3, 6]) {
+        const pass = await passAt(
+          referenceId,
+          new Date(endsAt.getTime() + days * DAY + 60_000),
+        );
+        expect(pass.result).toMatchObject({ warned: 0, downgraded: 0 });
+        expect(pass.warnings).toHaveLength(0);
+      }
     });
 
     it("downgrades to Free 7 days after the period end and cancels the open invoice", async () => {
@@ -2451,8 +2489,11 @@ describe("moyasar renewal", () => {
       expect(await renewalLinkOf(referenceId)).toBeNull();
     });
 
-    it("the worker emails the owner the warning and the downgrade", async () => {
-      const { referenceId, endsAt } = await lapsedRenewal("lapse-mail");
+    it("the worker emails the owner each dunning notice and the downgrade", async () => {
+      const referenceId = await createOrg(owner, "lapse-mail");
+      const endsAt = new Date(Date.now() + DAY);
+      await periodEndingAt(referenceId, endsAt);
+      await renew(referenceId);
       const { notifyDowngradeWarning, notifyDowngrade } =
         await import("../modules/billing/renewal-downgrade");
       const sent: { to: string; template: string; variables: object }[] = [];
@@ -2471,8 +2512,9 @@ describe("moyasar renewal", () => {
           onDowngradeWarning: (notice) => notifyDowngradeWarning(notice, deps),
           onDowngrade: (notice) => notifyDowngrade(notice, deps),
         });
-      await pass(new Date(endsAt.getTime() + 5 * DAY + 60_000));
-      await pass(new Date(endsAt.getTime() + 7 * DAY));
+      for (const days of [0, 3, 6, 7]) {
+        await pass(new Date(endsAt.getTime() + days * DAY + 60_000));
+      }
 
       const [ownerRow] = await db
         .select({ email: user.email })
@@ -2484,13 +2526,18 @@ describe("moyasar renewal", () => {
       ).toString();
       expect(sent.map((e) => [e.to, e.template])).toEqual([
         [ownerRow!.email, "renewal-overdue"],
+        [ownerRow!.email, "renewal-overdue"],
+        [ownerRow!.email, "renewal-overdue"],
         [ownerRow!.email, "plan-downgraded"],
       ]);
+      expect(
+        sent.slice(0, 3).map((e) => (e.variables as { stage: string }).stage),
+      ).toEqual(["first", "reminder", "final"]);
       expect(sent[0]!.variables).toMatchObject({ url: billingUrl });
       expect((sent[0]!.variables as Record<string, string>).amount).toContain(
         "99.00",
       );
-      expect(sent[1]!.variables).toMatchObject({ url: billingUrl });
+      expect(sent[3]!.variables).toMatchObject({ url: billingUrl });
     });
   });
 

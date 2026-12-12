@@ -12,6 +12,7 @@ import {
   lte,
   notExists,
   notInArray,
+  or,
   sql,
 } from "@workspace/db";
 import {
@@ -33,19 +34,25 @@ import type { BillingTx } from "../types";
 import type { MoyasarInvoice } from "./api";
 import type { SelectPaymentAttempt } from "@workspace/db/schema";
 
+const DAY_MS = 24 * 60 * 60 * 1000;
+
 /** Defaults; every one can be overridden per call (tests, ops tuning). */
 export const RENEWAL_DEFAULTS = {
   /** The next period's invoice is issued this long before the current ends. */
-  leadMs: 3 * 24 * 60 * 60 * 1000,
+  leadMs: 3 * DAY_MS,
   /**
    * The renewal invoice stays payable this long after the period ends; a
    * period that ended without one (worker down, invoice error) is still
    * invoiced within this window. Still unpaid at its end, the period is
    * downgraded to Free and the invoice canceled (issue #378).
    */
-  graceMs: 7 * 24 * 60 * 60 * 1000,
-  /** The payer is warned of the coming downgrade this long after the end. */
-  warnAfterMs: 5 * 24 * 60 * 60 * 1000,
+  graceMs: 7 * DAY_MS,
+  /**
+   * Dunning (issue #670): the payer is told the renewal is unpaid this long
+   * after the period end (days 0, 3 and 6), once each, while it can still be
+   * paid. The last one is the final notice before the downgrade.
+   */
+  dunningAfterMs: [0, 3 * DAY_MS, 6 * DAY_MS] as readonly number[],
   /** Due periods read per query; a pass reads until none are left. */
   batchSize: 25,
   /** A renewal row still without an invoice after this long was abandoned. */
@@ -85,6 +92,14 @@ export interface RenewalDowngradeNotice {
   invoiceUrl: string | null;
 }
 
+/** Which dunning notice: the first, a reminder, or the last before Free. */
+export type DunningStage = "first" | "reminder" | "final";
+
+/** A dunning notice for an unpaid renewal (issue #670). */
+export interface RenewalDunningNotice extends RenewalDowngradeNotice {
+  stage: DunningStage;
+}
+
 export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
   /**
    * Where the hosted invoice sends the payer back (success and back): one
@@ -99,10 +114,11 @@ export interface RenewalOptions extends Partial<typeof RENEWAL_DEFAULTS> {
    */
   onPriceChange?: (notice: RenewalPriceChange) => Promise<void>;
   /**
-   * Called at most once per unpaid renewal, `warnAfterMs` after its period
-   * ended, while it can still be paid. A failure is logged.
+   * Called at most once per dunning step (`dunningAfterMs` after its period
+   * ended) of an unpaid renewal, while it can still be paid; a pass that
+   * missed steps sends only the latest due. A failure is logged.
    */
-  onDowngradeWarning?: (notice: RenewalDowngradeNotice) => Promise<void>;
+  onDowngradeWarning?: (notice: RenewalDunningNotice) => Promise<void>;
   /** Called once per period downgraded to Free. A failure is logged. */
   onDowngrade?: (notice: RenewalDowngradeNotice) => Promise<void>;
   /** Restrict to these tenants (tests on a shared database). */
@@ -117,7 +133,7 @@ export interface RenewalResult {
   pastDue: number;
   /** Periods whose variant can no longer be bought through Moyasar. */
   skipped: number;
-  /** Unpaid renewals whose payer was warned of the downgrade this pass. */
+  /** Dunning notices sent for unpaid renewals this pass. */
   warned: number;
   /** Lapsed periods downgraded to Free (invoice canceled) this pass. */
   downgraded: number;
@@ -216,8 +232,9 @@ const tenantFilter = (referenceIds?: string[]) =>
  *
  * Unpaid `graceMs` after the period end (issue #378), the invoice is
  * canceled at Moyasar and the period ends (`canceled`): the workspace is on
- * Free with no open renewal. The payer is warned once at `warnAfterMs` and
- * told at the downgrade. Re-runs are no-ops (conditional writes).
+ * Free with no open renewal. The payer is warned at each `dunningAfterMs`
+ * step (days 0, 3 and 6) and told at the downgrade. Re-runs are no-ops
+ * (conditional writes).
  */
 export const renewMoyasarSubscriptions = async (
   options: RenewalOptions,
@@ -490,37 +507,46 @@ export const renewMoyasarSubscriptions = async (
     logger.info(`[moyasar] ${lapsed.length} period(s) moved to past_due`);
   }
 
-  // Day `warnAfterMs`: warn once while the renewal can still be paid.
-  const warnFrom = new Date(now.getTime() - opts.warnAfterMs);
+  // Dunning: one notice per step while the renewal can still be paid.
+  const steps = [...opts.dunningAfterMs].sort((a, b) => a - b);
   const downgradeFrom = new Date(now.getTime() - opts.graceMs);
-  for (const row of await lapsedRenewals(
-    and(
-      lte(subscription.periodEndsAt, warnFrom),
-      gt(subscription.periodEndsAt, downgradeFrom),
-      isNull(renewal.downgradeWarnedAt),
-      inArray(renewal.status, ["pending", "failed", "rejected"]),
-    ),
-    referenceIds,
-  )) {
-    // The conditional write claims the warning: one per renewal, even with
-    // several workers.
-    const claimed = await db
-      .update(paymentAttempt)
-      .set({ downgradeWarnedAt: now })
-      .where(
-        and(
-          eq(paymentAttempt.id, row.attemptId),
-          isNull(paymentAttempt.downgradeWarnedAt),
-        ),
-      )
-      .returning({ id: paymentAttempt.id });
-    if (!claimed.length) continue;
-    result.warned += 1;
-    await notify(
-      "warning",
-      onDowngradeWarning,
-      noticeOf(row, new Date(row.periodEndsAt.getTime() + opts.graceMs)),
-    );
+  if (steps.length) {
+    for (const row of await lapsedRenewals(
+      and(
+        lte(subscription.periodEndsAt, new Date(now.getTime() - steps[0]!)),
+        gt(subscription.periodEndsAt, downgradeFrom),
+        inArray(renewal.status, ["pending", "failed", "rejected"]),
+      ),
+      referenceIds,
+    )) {
+      const elapsed = now.getTime() - row.periodEndsAt.getTime();
+      // The latest step due (steps are sorted).
+      const step = steps.filter((after) => after <= elapsed).length - 1;
+      if (step < 0) continue;
+      const stepAt = new Date(row.periodEndsAt.getTime() + steps[step]!);
+      // `downgradeWarnedAt` is when the last notice went out: a step is due
+      // until a notice is sent at or after its time. The conditional write
+      // claims it: one per step, even with several workers.
+      const claimed = await db
+        .update(paymentAttempt)
+        .set({ downgradeWarnedAt: now })
+        .where(
+          and(
+            eq(paymentAttempt.id, row.attemptId),
+            or(
+              isNull(paymentAttempt.downgradeWarnedAt),
+              lt(paymentAttempt.downgradeWarnedAt, stepAt),
+            ),
+          ),
+        )
+        .returning({ id: paymentAttempt.id });
+      if (!claimed.length) continue;
+      result.warned += 1;
+      await notify("warning", onDowngradeWarning, {
+        ...noticeOf(row, new Date(row.periodEndsAt.getTime() + opts.graceMs)),
+        stage: stageOf(step, steps.length),
+      });
+    }
   }
 
   // Past the grace: the open invoice is canceled, then the period ends.
@@ -624,10 +650,10 @@ const lapsedRenewals = (
     .orderBy(asc(subscription.periodEndsAt));
 
 /** Runs a notice callback; a failure is logged, never thrown. */
-const notify = async (
+const notify = async <N extends RenewalDowngradeNotice>(
   kind: "warning" | "downgrade",
-  callback: RenewalOptions["onDowngrade"],
-  notice: RenewalDowngradeNotice,
+  callback: ((notice: N) => Promise<void>) | undefined,
+  notice: N,
 ) => {
   try {
     await callback?.(notice);
@@ -636,6 +662,11 @@ const notify = async (
       `[moyasar] downgrade ${kind} notice for ${notice.referenceId} failed: ${String(error)}`,
     );
   }
+};
+
+const stageOf = (step: number, count: number): DunningStage => {
+  if (step === 0) return "first";
+  return step === count - 1 ? "final" : "reminder";
 };
 
 type LapsedRenewal = Awaited<ReturnType<typeof lapsedRenewals>>[number];
