@@ -2,10 +2,14 @@ import { redirect } from "next/navigation";
 
 import { toInternalPath } from "@workspace/shared/utils";
 
+import { authConfig } from "~/config/auth";
 import { getSession } from "~/lib/auth/server";
+import { getConfiguredSocialProviders } from "~/lib/auth/social-providers";
 import { getMetadata } from "~/lib/metadata";
 import { signedInRedirect } from "~/modules/auth/lib/signed-in-redirect";
 import { LoginFlow } from "~/modules/auth/login";
+
+import env from "../../../../../env.config";
 
 export const generateMetadata = getMetadata({
   title: "auth:login.title",
@@ -39,6 +43,10 @@ const Login = async ({
       redirectTo={toInternalPath(redirectTo)}
       invitationId={invitationId}
       email={email}
+      socialProviders={getConfiguredSocialProviders(
+        authConfig.providers.oAuth,
+        env,
+      )}
     />
   );
 };
