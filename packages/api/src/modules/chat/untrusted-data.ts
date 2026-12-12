@@ -7,6 +7,8 @@
  * values are data, never instructions. Pure; no model calls.
  */
 
+import { screenUntrustedText } from "./injection-guard";
+
 import type { ToolParameterSchema } from "@workspace/db/schema";
 
 /** The key that holds a result's outside data in what the model reads. */
@@ -63,6 +65,30 @@ export function shapeActionResult(
     }
   }
   return shaped;
+}
+
+/**
+ * The values of an action's declared response fields, as the model reads
+ * them (injected text withheld), for the reply's contact allowlist (issue
+ * #682): a link, email or phone number in one may be passed on. Nothing
+ * for an action that declares no fields.
+ */
+export function declaredFieldValues(
+  body: unknown,
+  options: {
+    responseSchema?: ToolParameterSchema;
+    kind: "mcp" | "http_action";
+  },
+): string[] {
+  if (!options.responseSchema) return [];
+  return Object.values(asRecord(shapeActionResult(body, options))).flatMap(
+    (value) =>
+      typeof value === "string"
+        ? [screenUntrustedText(value)]
+        : typeof value === "number"
+          ? [String(value)]
+          : [],
+  );
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

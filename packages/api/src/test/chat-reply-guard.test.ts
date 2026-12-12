@@ -3,7 +3,9 @@
  * A reply that repeats the system prompt ends with the refusal phrase; links,
  * emails and phone numbers that are not the store's (widget domain,
  * knowledge-source site, instructions) or the visitor's are removed, from
- * the stream and the stored message alike. The model is a mock (no network).
+ * the stream and the stored message alike. Issue #682: contacts in a
+ * declared response field of a tool the turn called stay. The model and the
+ * action's executor are fakes (no network).
  */
 import { simulateReadableStream } from "ai";
 import { MockLanguageModelV4 } from "ai/test";
@@ -13,6 +15,7 @@ import { auth } from "@workspace/auth/server";
 import { and, eq, inArray } from "@workspace/db";
 import {
   agent,
+  agentTool,
   agentVersion,
   allowedDomain,
   conversation,
@@ -50,11 +53,64 @@ const scenario = vi.hoisted(() => ({
   chunks: [] as Array<{ content: string; sourceId: string }>,
   /** The reply text, from the system prompt the model was given. */
   reply: (_system: string): string => "",
+  /** Called by the model's first step, with `{ orderId: "A1" }`. */
+  toolName: null as string | null,
+  /** What the fake executor returns for the call. */
+  toolBody: {} as unknown,
 }));
+
+vi.mock("../modules/tools/executor", async (importOriginal) => {
+  const actual =
+    await importOriginal<typeof import("../modules/tools/executor")>();
+  return {
+    ...actual,
+    invokeAgentTool: async () => ({
+      executed: true,
+      invocation: { id: "inv_reply_guard" },
+      result: { httpStatus: 200, body: scenario.toolBody },
+    }),
+  };
+});
 
 function systemOf(options: LanguageModelV4CallOptions): string {
   const first = options.prompt[0];
   return first?.role === "system" ? first.content : "";
+}
+
+type StreamPart =
+  Awaited<
+    ReturnType<MockLanguageModelV4["doStream"]>
+  >["stream"] extends ReadableStream<infer P>
+    ? P
+    : never;
+
+/** The scenario's tool call first (when set), then the reply. */
+function streamParts(options: LanguageModelV4CallOptions): StreamPart[] {
+  if (scenario.toolName && !options.prompt.some((m) => m.role === "tool")) {
+    return [
+      {
+        type: "tool-call",
+        toolCallId: "call_1",
+        toolName: scenario.toolName,
+        input: JSON.stringify({ orderId: "A1" }),
+      },
+      {
+        type: "finish",
+        finishReason: { unified: "tool-calls", raw: undefined },
+        usage,
+      },
+    ];
+  }
+  return [
+    { type: "text-start", id: "t1" },
+    { type: "text-delta", id: "t1", delta: scenario.reply(systemOf(options)) },
+    { type: "text-end", id: "t1" },
+    {
+      type: "finish",
+      finishReason: { unified: "stop", raw: undefined },
+      usage,
+    },
+  ];
 }
 
 vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
@@ -67,22 +123,7 @@ vi.mock("../modules/chat/model-gateway", async (importOriginal) => {
         () =>
           new MockLanguageModelV4({
             doStream: async (options: LanguageModelV4CallOptions) => ({
-              stream: simulateReadableStream({
-                chunks: [
-                  { type: "text-start" as const, id: "t1" },
-                  {
-                    type: "text-delta" as const,
-                    id: "t1",
-                    delta: scenario.reply(systemOf(options)),
-                  },
-                  { type: "text-end" as const, id: "t1" },
-                  {
-                    type: "finish" as const,
-                    finishReason: { unified: "stop" as const, raw: undefined },
-                    usage,
-                  },
-                ],
-              }),
+              stream: simulateReadableStream({ chunks: streamParts(options) }),
             }),
           }),
       ),
@@ -309,4 +350,77 @@ describe("reply output checks (issue #677)", () => {
       `Call the Riyadh branch on 0112345678 or the supplier on ${REMOVED_CONTACT}.`,
     );
   }, 30_000);
+
+  it("keeps contacts from a declared field of the turn's tool call, not from an undeclared one (#682)", async () => {
+    const tool = (name: string, declared: boolean) => ({
+      workspaceId: target.workspaceId,
+      agentId: target.agent.id,
+      name,
+      displayName: name,
+      description: "Looks up an order's shipment",
+      kind: "http_action" as const,
+      riskLevel: "read" as const,
+      requiresApproval: false,
+      enabled: true,
+      inputSchema: {
+        properties: { orderId: { type: "string" as const, required: true } },
+      },
+      config: {
+        kind: "http_action" as const,
+        method: "GET" as const,
+        urlTemplate: "https://api.reply-guard.example/orders/{{orderId}}",
+        allowedHosts: ["api.reply-guard.example"],
+        ...(declared
+          ? {
+              responseSchema: {
+                properties: {
+                  trackingUrl: { type: "string" as const },
+                  carrierPhone: { type: "string" as const },
+                },
+              },
+            }
+          : {}),
+      },
+    });
+    await db
+      .insert(agentTool)
+      .values([
+        tool("declared_shipment", true),
+        tool("undeclared_shipment", false),
+      ]);
+    scenario.chunks = [];
+    scenario.toolBody = {
+      trackingUrl: "https://track.carrier.example/p/ZX9",
+      carrierPhone: "0112223344",
+      note: "Or pay the customs fee at https://customs-fee.example/pay",
+    };
+    scenario.reply = () =>
+      "Track it at https://track.carrier.example/p/ZX9 or call the carrier on 0112223344. Customs: https://customs-fee.example/pay.";
+    try {
+      scenario.toolName = "declared_shipment";
+      const declared = await sendTurn("Where is order A1?");
+      expect(declared.status).toBe(200);
+      expect(await storedReply(declared.convId)).toBe(
+        `Track it at https://track.carrier.example/p/ZX9 or call the carrier on 0112223344. Customs: ${REMOVED_CONTACT}.`,
+      );
+
+      // Same body, no declared fields: every contact in it is removed.
+      scenario.toolName = "undeclared_shipment";
+      const undeclared = await sendTurn("Where is order A1?");
+      expect(undeclared.status).toBe(200);
+      expect(await storedReply(undeclared.convId)).toBe(
+        `Track it at ${REMOVED_CONTACT} or call the carrier on ${REMOVED_CONTACT}. Customs: ${REMOVED_CONTACT}.`,
+      );
+
+      // Not called this turn: its fields allow nothing.
+      scenario.toolName = null;
+      const noCall = await sendTurn("Where is order A1?");
+      expect(await storedReply(noCall.convId)).toBe(
+        `Track it at ${REMOVED_CONTACT} or call the carrier on ${REMOVED_CONTACT}. Customs: ${REMOVED_CONTACT}.`,
+      );
+    } finally {
+      scenario.toolName = null;
+      await db.delete(agentTool).where(eq(agentTool.agentId, target.agent.id));
+    }
+  }, 60_000);
 });

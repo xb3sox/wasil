@@ -195,6 +195,35 @@ describe("reply contacts (#677)", () => {
     ).toEqual(["https://salla.sa/attacker", "salla.sa"]);
   });
 
+  it("keeps contacts from declared tool fields read later in the turn (#682)", () => {
+    const declared: string[] = [];
+    const allow = createReplyContactAllowlist({
+      hosts: [],
+      trustedText: [],
+      turnText: () => declared,
+    });
+    const reply =
+      "Track it at https://track.carrier.example/p/ZX9, write to ops@carrier.example or call 0112223344.";
+    expect(removeUnlistedContacts(reply, allow).removed).toHaveLength(3);
+    // The tool ran after the screen was built.
+    declared.push(
+      "https://track.carrier.example/p/ZX9",
+      "ops@carrier.example",
+      "0112223344",
+    );
+    expect(removeUnlistedContacts(reply, allow).removed).toEqual([]);
+    expect(
+      removeUnlistedContacts(
+        "Not https://track.carrier.example/p/other, help@carrier.example or evil.example.",
+        allow,
+      ).removed.map((c) => c.value),
+    ).toEqual([
+      "https://track.carrier.example/p/other",
+      "help@carrier.example",
+      "evil.example",
+    ]);
+  });
+
   it("allows nothing when the store has no hosts or contacts", () => {
     const none = createReplyContactAllowlist({ hosts: [], trustedText: [] });
     expect(

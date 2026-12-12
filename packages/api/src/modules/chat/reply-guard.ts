@@ -285,6 +285,12 @@ export interface ReplyAllowlistInput {
   trustedText: readonly string[];
   /** Exact URLs allowed this turn (web pages the agent found or read). */
   urls?: () => readonly string[];
+  /**
+   * Text added during the turn, read like `trustedText`: the declared
+   * response fields of the turn's tool calls (issue #682). Read at each
+   * check; entries are only ever appended.
+   */
+  turnText?: () => readonly string[];
 }
 
 function normalizeHostEntry(entry: string): string {
@@ -327,7 +333,7 @@ export function createReplyContactAllowlist(
       if (host) hosts.add(host);
     }
   }
-  for (const text of input.trustedText) {
+  const trust = (text: string) => {
     for (const contact of findReplyContacts(text)) {
       if (contact.kind === "phone") {
         phones.add(phoneKey(contact.value));
@@ -342,7 +348,15 @@ export function createReplyContactAllowlist(
       if (key.path === "") hosts.add(key.host);
       else pages.push(key);
     }
-  }
+  };
+  for (const text of input.trustedText) trust(text);
+  let turnTextRead = 0;
+  const readTurnText = () => {
+    const added = input.turnText?.() ?? [];
+    for (; turnTextRead < added.length; turnTextRead++) {
+      trust(added[turnTextRead] ?? "");
+    }
+  };
   const hostAllowed = (host: string) =>
     [...hosts].some(
       (allowed) => host === allowed || host.endsWith(`.${allowed}`),
@@ -354,6 +368,7 @@ export function createReplyContactAllowlist(
         (key.path === page.path || key.path.startsWith(`${page.path}/`)),
     );
   return (contact) => {
+    readTurnText();
     if (contact.kind === "phone") return phones.has(phoneKey(contact.value));
     if (contact.kind === "email" && emails.has(contact.value.toLowerCase())) {
       return true;

@@ -13,6 +13,7 @@ import { neutralizeDirectiveTokens } from "./directives";
 import { screenUntrustedResult } from "./injection-guard";
 import { checkToolCallProvenance } from "./tool-call-policy";
 import {
+  declaredFieldValues,
   shapeActionResult,
   UNTRUSTED_DATA_KEY,
   UNTRUSTED_DATA_NOTICE,
@@ -161,6 +162,11 @@ export function buildChatActionToolSet(input: {
   invoke?: InvokeAgentTool;
   deps?: { safeHttpDeps?: SafeHttpDeps };
   policy?: { taint: TurnTaint; visitorText: string };
+  /**
+   * The declared response field values of each executed call, as the
+   * model reads them (issue #682): their contacts may stay in the reply.
+   */
+  onDeclaredFields?: (values: readonly string[]) => void;
 }): ToolSet {
   const invoke = input.invoke ?? invokeAgentTool;
   const toolSet: ToolSet = {};
@@ -219,7 +225,15 @@ export function buildChatActionToolSet(input: {
         );
         input.onCall(call);
         // Whatever the action returned is outside data from here on.
-        if (call.status === "executed") policy?.taint.mark();
+        if (call.status === "executed") {
+          policy?.taint.mark();
+          input.onDeclaredFields?.(
+            declaredFieldValues(body, {
+              responseSchema: action.responseSchema,
+              kind: action.kind,
+            }),
+          );
+        }
         return toModelResult(
           call,
           shapeActionResult(body, {
