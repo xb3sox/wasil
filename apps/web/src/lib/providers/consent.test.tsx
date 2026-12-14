@@ -9,11 +9,6 @@ vi.mock("@c15t/nextjs", () => ({
   ConsentDialog: () => null,
 }));
 
-// The banner shows only while no consent choice is stored; none here.
-vi.mock("@c15t/nextjs/headless", () => ({
-  useHeadlessConsentUI: () => ({ banner: { isVisible: false } }),
-}));
-
 vi.mock("@c15t/nextjs/server", () => ({
   resolveConsent: () => Promise.resolve(undefined),
 }));

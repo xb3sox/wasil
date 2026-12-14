@@ -1,9 +1,7 @@
-import { ConsentDialog, ConsentRoot } from "@c15t/nextjs";
+import { ConsentBanner, ConsentDialog, ConsentRoot } from "@c15t/nextjs";
 import { resolveConsent } from "@c15t/nextjs/server";
 
 import { getConsentMessages } from "~/lib/consent-messages";
-
-import { LazyConsentBanner } from "./consent-banner";
 
 interface ConsentProviderProps {
   readonly children: React.ReactNode;
@@ -29,7 +27,11 @@ export const ConsentProvider = async ({
       }}
     >
       {children}
-      <LazyConsentBanner />
+      <ConsentBanner
+        hideBranding
+        legalLinks={["privacyPolicy", "cookiePolicy"]}
+        layout={["customize", ["reject", "accept"]]}
+      />
       <ConsentDialog
         hideBranding
         legalLinks={["privacyPolicy", "cookiePolicy"]}
