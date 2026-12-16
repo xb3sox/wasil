@@ -105,6 +105,7 @@ import {
   CLARIFY_METADATA_KEY,
   clarifyModeFor,
   isClarifyReply,
+  isUnderspecifiedMessage,
   isWeakClarifyTurn,
   spentTurnOverride,
   wasClarifyReply,
@@ -1570,6 +1571,12 @@ async function runGroundedChatTurn(
               weakContext:
                 chunks.length > 0 &&
                 !hasGroundedChunks(chunks, calibratedThreshold),
+              underspecified:
+                clarifyMode === "allowed" &&
+                // A follow-up ("how much is it?") refers to earlier turns.
+                normalizedHistory.filter((m) => m.role === "user").length ===
+                  1 &&
+                isUnderspecifiedMessage(latestUserMessage.content),
             },
     });
   // Public chat (issue #147): a system prompt and visitor message that alone
